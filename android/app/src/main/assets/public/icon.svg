@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#182235" />
+      <stop offset="100%" stop-color="#0b0e14" />
+    </radialGradient>
+    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="48%" stop-color="#d4af37" />
+      <stop offset="100%" stop-color="#92400e" />
+    </linearGradient>
+    <linearGradient id="emeraldCore" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="50%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <linearGradient id="bladeGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="55%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed dark citadel backdrop -->
+  <rect width="512" height="512" rx="96" fill="url(#bgGrad)" />
+
+  <!-- Subtle outer arcane ring -->
+  <circle cx="256" cy="256" r="198" fill="none" stroke="#d4af37" stroke-opacity="0.18" stroke-width="4" />
+
+  <!-- Outer hexagonal citadel shield (centered inside 80% safe zone) -->
+  <polygon
+    points="256,74 416,162 416,350 256,438 96,350 96,162"
+    fill="#101725"
+    stroke="url(#goldRim)"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+
+  <!-- Inner bevel -->
+  <polygon
+    points="256,98 394,174 394,338 256,414 118,338 118,174"
+    fill="#0c121e"
+    stroke="#334155"
+    stroke-width="3"
+    stroke-linejoin="round"
+  />
+
+  <!-- Crossed warblades behind Ancient crystal -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M164 176 L348 336" stroke="url(#bladeGold)" stroke-width="22" />
+    <path d="M348 176 L164 336" stroke="url(#bladeGold)" stroke-width="22" />
+    <path d="M150 318 L184 352" stroke="#f59e0b" stroke-width="14" />
+    <path d="M362 318 L328 352" stroke="#f59e0b" stroke-width="14" />
+  </g>
+
+  <!-- Radiant Ancient Crystal -->
+  <polygon
+    points="256,126 344,256 256,386 168,256"
+    fill="url(#emeraldCore)"
+    fill-opacity="0.92"
+    stroke="#a7f3d0"
+    stroke-width="8"
+    stroke-linejoin="round"
+  />
+  <polygon
+    points="256,126 256,386 168,256"
+    fill="#34d399"
+    fill-opacity="0.32"
+  />
+  <polygon
+    points="256,184 298,256 256,328 214,256"
+    fill="#ecfdf5"
+    fill-opacity="0.88"
+  />
+</svg>
