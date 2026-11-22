@@ -380,6 +380,8 @@ export interface Tower {
   totalDamage: number;
   goldInvested: number;
   activeSynergies: string[];
+  isParagon?: boolean;
+  paragonSacrifices?: number;
 }
 
 export interface Creep {
@@ -579,7 +581,27 @@ export interface TowerAnalyticsEntry {
   damageSharePct: number;
   items: ItemId[];
   activeSynergies: string[];
+  isParagon?: boolean;
 }
+
+export type ChallengeMutatorId =
+  | 'half_gold'
+  | 'double_boss_hp'
+  | 'eternal_night'
+  | 'swift_dire'
+  | 'fragile_ancient'
+  | 'open_mazing';
+
+export interface ChallengeMutatorDef {
+  id: ChallengeMutatorId;
+  name: string;
+  shortName: string;
+  summary: string;
+  shardBonus: number;
+  accentColor: string;
+}
+
+export type MercenarySendId = 'treasure_courier' | 'dire_bounty_pack';
 
 export interface SavedRunSummary {
   stageId: StageId;
@@ -590,6 +612,7 @@ export interface SavedRunSummary {
   ancientHp: number;
   gold: number;
   savedAt: number;
+  mutators?: ChallengeMutatorId[];
 }
 
 export interface HudSnapshot {
@@ -659,6 +682,14 @@ export interface HudSnapshot {
   guardiansCount: number;
   neutralCampsReady: number;
   choppedTreesCount: number;
+  mazeBarricades: GridCoord[];
+  placingBarricadeMode: boolean;
+  isMazingActive: boolean;
+  activeMutators: ChallengeMutatorId[];
+  caravanCount: number;
+  caravanIncomePerWave: number;
+  mercenarySendCooldown: number;
+  customStagesCount: number;
   towersCount: number;
   maxTowers: number | null;
   towerAnalytics: TowerAnalyticsEntry[];

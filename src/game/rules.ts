@@ -1,4 +1,5 @@
 import {
+  CHALLENGE_MUTATOR_BY_ID,
   CREEP_BASE_STATS,
   DIFFICULTY_BY_ID,
   GRID_COLS,
@@ -12,6 +13,7 @@ import {
   TOTAL_WAVES,
 } from './data';
 import type {
+  ChallengeMutatorId,
   ComputedTowerStats,
   Creep,
   CreepType,
@@ -337,6 +339,7 @@ export interface TowerStatsContext {
   arcaneRuneActive?: boolean;
   isNightTime?: boolean;
   godStrengthActive?: boolean;
+  isParagon?: boolean;
 }
 
 export function calculateTowerStats(
@@ -360,8 +363,9 @@ export function calculateTowerStats(
   const arc = context?.arcaneRuneActive ? 1 : 0;
   const night = context?.isNightTime ? 1 : 0;
   const godStr = context?.godStrengthActive ? 1 : 0;
+  const paragon = context?.isParagon ? 1 : 0;
 
-  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}`;
+  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}|${paragon}`;
   const cached = TOWER_STATS_CACHE.get(cacheKey);
   if (cached) {
     return cached;
@@ -487,6 +491,16 @@ export function calculateTowerStats(
   if (context?.godStrengthActive) bonusDamagePct += 0.85;
   if (context?.hasteRuneActive) bonusAttackSpeedPct += 0.45;
   if (context?.arcaneRuneActive) ultCooldownMult *= 0.55;
+  if (context?.isParagon) {
+    bonusDamagePct += 1.4;
+    bonusAttackSpeedPct += 0.45;
+    bonusRange += 0.9;
+    bonusSplashRadius += 0.45;
+    armorPierce = Math.min(0.95, armorPierce + 0.25);
+    trueSight = true;
+    critChance = Math.min(0.85, critChance + 0.15);
+    if (critMultiplier < 2.4) critMultiplier = 2.4;
+  }
 
   // Day/Night cycle range adjustment (Day +8%, Night -10% unless True Sight)
   const dayNightRangeMult =
@@ -923,14 +937,14 @@ export function computeBoardViewport(
   const isShortHeight = height < 520;
   const isNarrow = width < 768;
 
-  const topPad = isShortHeight || isNarrow ? 42 : 48;
+  const topPad = isShortHeight || isNarrow ? 44 : 74;
   const bottomPad = hudCollapsed
     ? 14
     : isShortHeight
-      ? 76
+      ? 78
       : isNarrow
         ? 172
-        : 120;
+        : 146;
   const sidePad = isNarrow ? 8 : 24;
   const marginScale = isNarrow || isShortHeight ? 0.97 : 0.93;
 
@@ -979,3 +993,164 @@ export function recordWaveGold(
   }
   entry.totalGold = entry.bountyGold + entry.bonusGold;
 }
+
+export function getParagonSacrificeIds(
+  tower: Pick<Tower, 'id' | 'level' | 'isParagon' | 'col' | 'row'>,
+  allTowers: Pick<Tower, 'id' | 'level' | 'isParagon' | 'col' | 'row'>[],
+): number[] {
+  if (tower.level < 3 || tower.isParagon) return [];
+  const candidates = allTowers
+    .filter((t) => t.id !== tower.id && t.level === 3 && !t.isParagon)
+    .sort((a, b) => {
+      const da = Math.hypot(a.col - tower.col, a.row - tower.row);
+      const db = Math.hypot(b.col - tower.col, b.row - tower.row);
+      return da - db;
+    });
+  if (candidates.length < 2) return [];
+  return [candidates[0].id, candidates[1].id];
+}
+
+export function canAscendToParagon(
+  tower: Pick<Tower, 'id' | 'level' | 'isParagon' | 'col' | 'row'>,
+  allTowers: Pick<Tower, 'id' | 'level' | 'isParagon' | 'col' | 'row'>[],
+): boolean {
+  return getParagonSacrificeIds(tower, allTowers).length === 2;
+}
+
+export function computeMazeLanes(
+  stage: Pick<StageDef, 'grid' | 'lanes'>,
+  blockedKeys: Set<string>,
+  reverseTrack: boolean,
+  allowPadsAsPath: boolean,
+): GridCoord[][] | null {
+  const baseLanes = getEffectiveStageLanes(stage as StageDef, reverseTrack);
+  if (blockedKeys.size === 0 && !allowPadsAsPath) {
+    return baseLanes;
+  }
+
+  const ancientTargets = new Set<string>();
+  const spawnStarts: GridCoord[] = [];
+  const seenSpawn = new Set<string>();
+
+  for (const lane of baseLanes) {
+    const s = lane[0];
+    const e = lane[lane.length - 1];
+    const sKey = `${s.col},${s.row}`;
+    if (!seenSpawn.has(sKey)) {
+      seenSpawn.add(sKey);
+      spawnStarts.push(s);
+    }
+    ancientTargets.add(`${e.col},${e.row}`);
+  }
+
+  const rows = stage.grid.length;
+  const cols = stage.grid[0]?.length ?? GRID_COLS;
+  const dirs = [
+    { dc: 1, dr: 0 },
+    { dc: -1, dr: 0 },
+    { dc: 0, dr: 1 },
+    { dc: 0, dr: -1 },
+  ];
+
+  const computedLanes: GridCoord[][] = [];
+  for (const spawn of spawnStarts) {
+    const queue: GridCoord[] = [spawn];
+    let qIdx = 0;
+    const parent = new Map<string, GridCoord | null>();
+    parent.set(`${spawn.col},${spawn.row}`, null);
+    let foundAncient: GridCoord | null = null;
+
+    while (qIdx < queue.length) {
+      const curr = queue[qIdx++];
+      const key = `${curr.col},${curr.row}`;
+      if (ancientTargets.has(key)) {
+        foundAncient = curr;
+        break;
+      }
+      for (const { dc, dr } of dirs) {
+        const nc = curr.col + dc;
+        const nr = curr.row + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        const nKey = `${nc},${nr}`;
+        if (parent.has(nKey)) continue;
+        const tile = stage.grid[nr]?.[nc];
+        const isSpawnOrAncient = tile === 'spawn' || tile === 'ancient';
+        if (!isSpawnOrAncient && blockedKeys.has(nKey)) continue;
+        const walkable =
+          tile === 'lane' ||
+          tile === 'spawn' ||
+          tile === 'ancient' ||
+          (allowPadsAsPath && tile === 'pad');
+        if (!walkable) continue;
+        parent.set(nKey, curr);
+        queue.push({ col: nc, row: nr });
+      }
+    }
+
+    if (!foundAncient) {
+      return null; // Placement would seal a Spawn -> Ancient route
+    }
+
+    const rawPath: GridCoord[] = [];
+    let cur: GridCoord | null = foundAncient;
+    while (cur) {
+      rawPath.push(cur);
+      cur = parent.get(`${cur.col},${cur.row}`) ?? null;
+    }
+    rawPath.reverse();
+
+    const simplified: GridCoord[] = [];
+    for (let i = 0; i < rawPath.length; i++) {
+      if (i === 0 || i === rawPath.length - 1) {
+        simplified.push(rawPath[i]);
+        continue;
+      }
+      const prev = rawPath[i - 1];
+      const curr = rawPath[i];
+      const next = rawPath[i + 1];
+      const dx1 = Math.sign(curr.col - prev.col);
+      const dy1 = Math.sign(curr.row - prev.row);
+      const dx2 = Math.sign(next.col - curr.col);
+      const dy2 = Math.sign(next.row - curr.row);
+      if (dx1 !== dx2 || dy1 !== dy2) {
+        simplified.push(curr);
+      }
+    }
+    if (simplified.length >= 2) {
+      computedLanes.push(simplified);
+    }
+  }
+
+  return computedLanes.length > 0 ? computedLanes : null;
+}
+
+export function canPlaceMazeBlocker(
+  stage: Pick<StageDef, 'grid' | 'lanes'>,
+  col: number,
+  row: number,
+  existingBlockedKeys: Set<string>,
+  reverseTrack: boolean,
+  allowPadsAsPath: boolean,
+): boolean {
+  const tile = stage.grid[row]?.[col];
+  if (!tile || tile === 'spawn' || tile === 'ancient' || tile === 'forest' || tile === 'river') {
+    return false;
+  }
+  if (tile === 'pad' && !allowPadsAsPath) {
+    return false;
+  }
+  const key = `${col},${row}`;
+  if (existingBlockedKeys.has(key)) return false;
+  const nextBlocked = new Set(existingBlockedKeys);
+  nextBlocked.add(key);
+  return computeMazeLanes(stage, nextBlocked, reverseTrack, allowPadsAsPath) !== null;
+}
+
+export function computeMutatorShardBonus(mutators: ChallengeMutatorId[]): number {
+  let total = 0;
+  for (const id of mutators) {
+    total += CHALLENGE_MUTATOR_BY_ID[id]?.shardBonus ?? 0;
+  }
+  return total;
+}
+

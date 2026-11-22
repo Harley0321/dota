@@ -4,9 +4,12 @@ import {
   AchievementToastOverlay,
   type ActiveAchievementToast,
 } from './components/AchievementToastOverlay';
+import { AnalyticsSandboxModal } from './components/AnalyticsSandboxModal';
 import { BattleHud } from './components/BattleHud';
+import { MapWorkshopModal } from './components/MapWorkshopModal';
 import { MasteryModal } from './components/MasteryModal';
 import { OutcomeModal } from './components/OutcomeModal';
+import { PerkDraftModal } from './components/PerkDraftModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { ACHIEVEMENT_CATALOG, type AchievementId } from './game/achievements';
@@ -23,16 +26,22 @@ import {
 import { GameEngine } from './game/engine';
 import { ambientMusic } from './game/music';
 import { computeBoardViewport, renderBattlefield } from './game/renderer';
+import { CUSTOM_STAGE_LIST } from './game/stages';
 import type {
   AudioSettings,
+  ChallengeMutatorId,
+  CreepType,
   DifficultyLevel,
   GameModeId,
   HeroId,
   HudSnapshot,
   ItemId,
   MasteryId,
+  MercenarySendId,
+  PerkId,
   SpellId,
   StageId,
+  TalentBranchChoice,
   TargetPriority,
 } from './game/types';
 
@@ -72,7 +81,41 @@ function computeHudDigest(engine: GameEngine): string {
   const elapsedWhole = Math.round(engine.elapsedSeconds);
   const masteryDigest = `${engine.masteryShards}:${engine.masteryRanks.combat_training},${engine.masteryRanks.eagle_eye},${engine.masteryRanks.treasury_interest},${engine.masteryRanks.war_chest},${engine.masteryRanks.arcane_cdr},${engine.masteryRanks.elemental_combo}`;
   const { musicEnabled, musicVolume, musicTrack, sfxEnabled } = engine.audioSettings;
-  return `${engine.phase}|${engine.stageId}|${engine.gameMode}|${engine.autoWave ? 1 : 0}|${masteryDigest}|${elapsedWhole}|${engine.gold}|${engine.totalEarnedGold}|${engine.ancientHp}|${engine.maxAncientHp}|${engine.earnedStars}|${engine.wave}|${engine.endlessMode ? 1 : 0}|${engine.waveActive}|${nextWaveCd}|${engine.livingCreepCount}|${engine.bossHpDigest}|${engine.bossArmorShred}|${engine.kills}|${engine.careerProgress.lifetimeKills}|${unlockedCount}|${engine.towers.length}|${engine.selectedTowerId}|${sel?.level ?? 0}|${selXp}|${selLvlUp}|${selSilenced}|${recentLvlUp}|${pingDigest}|${sel?.targetPriority ?? ''}|${sel?.items.length ?? 0}|${sel?.kills ?? 0}|${Math.round(sel?.totalDamage ?? 0)}|${engine.selectedBuildHero}|${engine.targetingSpell}|${engine.speedMultiplier}|${engine.difficulty}|${engine.muted}|${engine.showDamageNumbers ? 1 : 0}|${musicEnabled ? 1 : 0}|${musicVolume.toFixed(2)}|${musicTrack}|${sfxEnabled ? 1 : 0}|${cdQ}|${cdW}|${cdE}|${cdF}|${glyphOn}|${engine.statusMessage ?? ''}`;
+  const runeDigest = `${Math.ceil(engine.activeRuneBuffs.doubleDamage)},${Math.ceil(engine.activeRuneBuffs.haste)},${Math.ceil(engine.activeRuneBuffs.arcane)}`;
+  const extraDigest = [
+    engine.choppedTrees.size,
+    engine.mazeBarricades.length,
+    engine.placingBarricadeMode ? 1 : 0,
+    engine.activeMutators.join(','),
+    engine.caravanCount,
+    engine.mercenarySendCooldown.toFixed(1),
+    engine.guardians.length,
+    engine.mapRunes.length,
+    engine.roshanDrops.length,
+    engine.aegisCharges,
+    engine.activePerks.join(','),
+    engine.pendingPerkChoices?.join(',') ?? '',
+    engine.enrageNextWave ? 1 : 0,
+    engine.sandboxMode ? 1 : 0,
+    engine.isNightActive() ? 1 : 0,
+    engine.reducedMotion ? 1 : 0,
+    engine.colorblindMode ? 1 : 0,
+    engine.favoriteStages.length,
+    engine.savedRunSummary?.savedAt ?? 0,
+    sel?.talentLv2 ?? '',
+    sel?.talentLv3 ?? '',
+    sel ? sel.ultCooldown.toFixed(1) : '',
+    sel?.ultAutoCast ? 1 : 0,
+    sel?.isParagon ? 1 : 0,
+    engine.relocatingTowerId ?? '',
+    engine.choppingTreeMode ? 1 : 0,
+    engine.summoningVanguardMode ? 1 : 0,
+    engine.transferringItemSlot ? `${engine.transferringItemSlot.towerId}:${engine.transferringItemSlot.slotIdx}` : '',
+    engine.vanguardCooldown.toFixed(1),
+    CUSTOM_STAGE_LIST.length,
+    runeDigest,
+  ].join('|');
+  return `${engine.phase}|${engine.stageId}|${engine.gameMode}|${engine.autoWave ? 1 : 0}|${masteryDigest}|${elapsedWhole}|${engine.gold}|${engine.totalEarnedGold}|${engine.ancientHp}|${engine.maxAncientHp}|${engine.earnedStars}|${engine.wave}|${engine.endlessMode ? 1 : 0}|${engine.waveActive}|${nextWaveCd}|${engine.livingCreepCount}|${engine.bossHpDigest}|${engine.bossArmorShred}|${engine.kills}|${engine.careerProgress.lifetimeKills}|${unlockedCount}|${engine.towers.length}|${engine.selectedTowerId}|${sel?.level ?? 0}|${selXp}|${selLvlUp}|${selSilenced}|${recentLvlUp}|${pingDigest}|${sel?.targetPriority ?? ''}|${sel?.items.join(',') ?? ''}|${sel?.kills ?? 0}|${Math.round(sel?.totalDamage ?? 0)}|${engine.selectedBuildHero}|${engine.targetingSpell}|${engine.speedMultiplier}|${engine.difficulty}|${engine.muted}|${engine.showDamageNumbers ? 1 : 0}|${musicEnabled ? 1 : 0}|${musicVolume.toFixed(2)}|${musicTrack}|${sfxEnabled ? 1 : 0}|${cdQ}|${cdW}|${cdE}|${cdF}|${glyphOn}|${engine.statusMessage ?? ''}|${extraDigest}`;
 }
 
 export default function App() {
@@ -103,6 +146,8 @@ export default function App() {
   const [masteryOpen, setMasteryOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [workshopOpen, setWorkshopOpen] = useState(false);
   const [achievementToasts, setAchievementToasts] = useState<ActiveAchievementToast[]>([]);
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [customPortraits, setCustomPortraits] = useState<
@@ -127,6 +172,10 @@ export default function App() {
   achievementsOpenRef.current = achievementsOpen;
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
+  const analyticsOpenRef = useRef(analyticsOpen);
+  analyticsOpenRef.current = analyticsOpen;
+  const workshopOpenRef = useRef(workshopOpen);
+  workshopOpenRef.current = workshopOpen;
   const pausedBySettingsRef = useRef(false);
   const hudCollapsedRef = useRef(hudCollapsed);
   const needsStaticRedrawRef = useRef(true);
@@ -510,6 +559,20 @@ export default function App() {
         return;
       }
 
+      if (analyticsOpenRef.current) {
+        if (e.key === 'Escape') {
+          setAnalyticsOpen(false);
+        }
+        return;
+      }
+
+      if (workshopOpenRef.current) {
+        if (e.key === 'Escape') {
+          setWorkshopOpen(false);
+        }
+        return;
+      }
+
       if (settingsOpenRef.current) {
         if (e.key === 'Escape') {
           handleCloseSettings();
@@ -529,6 +592,10 @@ export default function App() {
 
       const engine = engineRef.current!;
 
+      if (engine.pendingPerkChoices && engine.pendingPerkChoices.length > 0) {
+        return;
+      }
+
       if (engine.phase === 'title') {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -538,8 +605,8 @@ export default function App() {
       }
 
       if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
-        if (engine.targetingSpell) {
-          engine.targetingSpell = null;
+        if (e.key === 'Escape' && engine.hasPendingInteractiveMode()) {
+          engine.cancelActiveModes();
           syncHud();
           return;
         }
@@ -583,6 +650,9 @@ export default function App() {
         syncHud();
       } else if (e.key === 'f' || e.key === 'F') {
         engine.beginSpellTargeting('voodoo_hex');
+        syncHud();
+      } else if ((e.key === 'u' || e.key === 'U') && engine.selectedTowerId !== null) {
+        engine.castTowerUltimate(engine.selectedTowerId);
         syncHud();
       } else if ((e.key === 't' || e.key === 'T') && engine.selectedTowerId !== null) {
         engine.cycleSelectedTowerPriority();
@@ -767,6 +837,191 @@ export default function App() {
   const handleOpenAchievements = useCallback(() => setAchievementsOpen(true), []);
   const handleCloseAchievements = useCallback(() => setAchievementsOpen(false), []);
   const handleCloseForge = useCallback(() => setForgeOpen(false), []);
+  const handleOpenAnalytics = useCallback(() => setAnalyticsOpen(true), []);
+  const handleCloseAnalytics = useCallback(() => setAnalyticsOpen(false), []);
+  const handleOpenWorkshop = useCallback(() => setWorkshopOpen(true), []);
+  const handleCloseWorkshop = useCallback(() => setWorkshopOpen(false), []);
+
+  const handleToggleFavoriteStage = useCallback(
+    (stageId: StageId) => {
+      engineRef.current!.toggleFavoriteStage(stageId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleToggleMutator = useCallback(
+    (mutatorId: ChallengeMutatorId) => {
+      engineRef.current!.toggleMutator(mutatorId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleResumeRun = useCallback(() => {
+    gameAudio.unlock();
+    engineRef.current!.resumeSavedRun();
+    canvasRef.current?.focus();
+    syncHud();
+  }, [syncHud]);
+
+  const handleDiscardSavedRun = useCallback(() => {
+    engineRef.current!.discardSavedRun();
+    syncHud();
+  }, [syncHud]);
+
+  const handlePlayCustomStage = useCallback(
+    (stageId: StageId) => {
+      setWorkshopOpen(false);
+      handleSelectStage(stageId, true);
+    },
+    [handleSelectStage],
+  );
+
+  const handleSelectTalent = useCallback(
+    (towerId: number, level: 2 | 3, branch: TalentBranchChoice) => {
+      engineRef.current!.selectTowerTalent(towerId, level, branch);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleCastUltimate = useCallback(
+    (towerId: number) => {
+      engineRef.current!.castTowerUltimate(towerId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleToggleUltAutoCast = useCallback(
+    (towerId: number) => {
+      engineRef.current!.toggleTowerUltAutoCast(towerId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleCraftMythicItem = useCallback(
+    (recipeIndex = 0) => {
+      engineRef.current!.craftMythicItemOnSelectedTower(recipeIndex);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleSellTowerItem = useCallback(
+    (slotIdx: number) => {
+      engineRef.current!.sellSelectedTowerItem(slotIdx);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleBeginTransferItem = useCallback(
+    (towerId: number, slotIdx: number) => {
+      engineRef.current!.beginTransferItem(towerId, slotIdx);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleBeginRelocateTower = useCallback(
+    (towerId: number) => {
+      engineRef.current!.beginRelocateTower(towerId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleAscendParagon = useCallback(() => {
+    engineRef.current!.ascendSelectedTowerToParagon();
+    syncHud();
+  }, [syncHud]);
+
+  const handleBeginChopTree = useCallback(() => {
+    engineRef.current!.beginChopTreeMode();
+    syncHud();
+  }, [syncHud]);
+
+  const handleBeginSummonVanguard = useCallback(() => {
+    engineRef.current!.beginSummonVanguard();
+    syncHud();
+  }, [syncHud]);
+
+  const handleToggleBarricadeMode = useCallback(() => {
+    engineRef.current!.toggleBarricadeMode();
+    syncHud();
+  }, [syncHud]);
+
+  const handleCancelActiveModes = useCallback(() => {
+    engineRef.current!.cancelActiveModes();
+    syncHud();
+  }, [syncHud]);
+
+  const handleInvestCaravan = useCallback(() => {
+    engineRef.current!.investCitadelCaravan();
+    syncHud();
+  }, [syncHud]);
+
+  const handleSendMercenary = useCallback(
+    (kind: MercenarySendId) => {
+      engineRef.current!.sendMercenaryWave(kind);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleToggleEnrageWave = useCallback(() => {
+    engineRef.current!.toggleEnrageNextWave();
+    syncHud();
+  }, [syncHud]);
+
+  const handlePickPerk = useCallback(
+    (perkId: PerkId) => {
+      engineRef.current!.pickPerk(perkId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleToggleSandbox = useCallback(() => {
+    engineRef.current!.toggleSandboxMode();
+    syncHud();
+  }, [syncHud]);
+
+  const handleSandboxAddGold = useCallback(
+    (amount: number) => {
+      engineRef.current!.sandboxAddGold(amount);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleSandboxResetCooldowns = useCallback(() => {
+    engineRef.current!.sandboxResetCooldowns();
+    syncHud();
+  }, [syncHud]);
+
+  const handleSandboxSpawnCreep = useCallback(
+    (type: CreepType) => {
+      engineRef.current!.sandboxSpawnCreep(type);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleToggleReducedMotion = useCallback(() => {
+    const eng = engineRef.current!;
+    eng.setReducedMotion(!eng.reducedMotion);
+    syncHud();
+  }, [syncHud]);
+
+  const handleToggleColorblindMode = useCallback(() => {
+    const eng = engineRef.current!;
+    eng.setColorblindMode(!eng.colorblindMode);
+    syncHud();
+  }, [syncHud]);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#090d14]">
@@ -783,7 +1038,14 @@ export default function App() {
             (hit !== null && prev !== null && (hit.col !== prev.col || hit.row !== prev.row));
           engine.hoveredTile = hit ? { col: hit.col, row: hit.row } : null;
           engine.pointerTilePos = hit ? { x: hit.exactX, y: hit.exactY } : null;
-          if (tileChanged || engine.targetingSpell) {
+          if (
+            tileChanged ||
+            engine.targetingSpell ||
+            engine.choppingTreeMode ||
+            engine.summoningVanguardMode ||
+            engine.placingBarricadeMode ||
+            engine.relocatingTowerId !== null
+          ) {
             needsStaticRedrawRef.current = true;
           }
         }}
@@ -825,13 +1087,22 @@ export default function App() {
           completedStages={hud.completedStages}
           stageStars={hud.stageStars}
           clearedModesByStage={hud.clearedModesByStage}
+          favoriteStages={hud.favoriteStages}
+          activeMutators={hud.activeMutators}
+          savedRunSummary={hud.savedRunSummary}
+          customStagesCount={hud.customStagesCount}
           masteryShards={hud.masteryShards}
           unlockedAchievementsCount={Object.keys(hud.unlockedAchievements).length}
           totalAchievementsCount={ACHIEVEMENT_CATALOG.length}
           onSelectStage={handleTitleSelectStage}
           onSelectGameMode={handleTitleSelectMode}
+          onToggleFavoriteStage={handleToggleFavoriteStage}
+          onToggleMutator={handleToggleMutator}
+          onResumeRun={handleResumeRun}
+          onDiscardSavedRun={handleDiscardSavedRun}
           onStart={handleStartBattle}
           onOpenMastery={handleOpenMastery}
+          onOpenWorkshop={handleOpenWorkshop}
           onOpenForge={handleOpenForge}
           onOpenAchievements={handleOpenAchievements}
           onOpenSettings={handleOpenSettings}
@@ -856,8 +1127,24 @@ export default function App() {
           onOpenForge={handleOpenForge}
           onOpenAchievements={handleOpenAchievements}
           onOpenSettings={handleOpenSettings}
+          onOpenAnalytics={handleOpenAnalytics}
           onUpgradeTower={handleUpgradeTower}
+          onSelectTalent={handleSelectTalent}
+          onCastUltimate={handleCastUltimate}
+          onToggleUltAutoCast={handleToggleUltAutoCast}
           onEquipItem={handleEquipItem}
+          onCraftMythicItem={handleCraftMythicItem}
+          onSellTowerItem={handleSellTowerItem}
+          onBeginTransferItem={handleBeginTransferItem}
+          onBeginRelocateTower={handleBeginRelocateTower}
+          onAscendParagon={handleAscendParagon}
+          onBeginChopTree={handleBeginChopTree}
+          onBeginSummonVanguard={handleBeginSummonVanguard}
+          onToggleBarricadeMode={handleToggleBarricadeMode}
+          onCancelActiveModes={handleCancelActiveModes}
+          onInvestCaravan={handleInvestCaravan}
+          onSendMercenary={handleSendMercenary}
+          onToggleEnrageWave={handleToggleEnrageWave}
           onSellTower={handleSellTower}
           onSetTowerPriority={handleSetTowerPriority}
           onFocusTower={handleFocusTower}
@@ -869,6 +1156,31 @@ export default function App() {
         toasts={achievementToasts}
         onDismiss={dismissAchievementToast}
         onOpenModal={handleOpenAchievements}
+      />
+
+      <PerkDraftModal
+        wave={hud.wave}
+        choices={hud.pendingPerkChoices}
+        activePerks={hud.activePerks}
+        onPickPerk={handlePickPerk}
+      />
+
+      <AnalyticsSandboxModal
+        open={analyticsOpen}
+        hud={hud}
+        onToggleSandbox={handleToggleSandbox}
+        onAddGold={handleSandboxAddGold}
+        onResetCooldowns={handleSandboxResetCooldowns}
+        onSpawnCreep={handleSandboxSpawnCreep}
+        onFocusTower={handleFocusTower}
+        onClose={handleCloseAnalytics}
+      />
+
+      <MapWorkshopModal
+        open={workshopOpen}
+        onPlayCustomStage={handlePlayCustomStage}
+        onStagesChanged={syncHud}
+        onClose={handleCloseWorkshop}
       />
 
       <OutcomeModal
@@ -909,6 +1221,8 @@ export default function App() {
         stageId={hud.stageId}
         muted={hud.muted}
         showDamageNumbers={hud.showDamageNumbers}
+        reducedMotion={hud.reducedMotion}
+        colorblindMode={hud.colorblindMode}
         audioSettings={hud.audioSettings}
         onChangeDifficulty={handleChangeDifficulty}
         onSelectGameMode={handleSettingsSelectMode}
@@ -916,6 +1230,8 @@ export default function App() {
         onUpdateAudioSettings={handleUpdateAudioSettings}
         onToggleMute={handleToggleMute}
         onToggleDamageNumbers={handleToggleDamageNumbers}
+        onToggleReducedMotion={handleToggleReducedMotion}
+        onToggleColorblindMode={handleToggleColorblindMode}
         onClose={handleCloseSettings}
       />
 

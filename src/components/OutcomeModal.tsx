@@ -11,7 +11,14 @@ import {
   Star,
   Trophy,
 } from 'lucide-react';
-import { DIFFICULTY_BY_ID, GAME_MODE_BY_ID, getNextStageId, STAGE_BY_ID } from '../game/data';
+import {
+  CHALLENGE_MUTATOR_BY_ID,
+  DIFFICULTY_BY_ID,
+  GAME_MODE_BY_ID,
+  getNextStageId,
+  STAGE_BY_ID,
+} from '../game/data';
+import { computeMutatorShardBonus } from '../game/rules';
 import type { HudSnapshot, StageId } from '../game/types';
 
 interface OutcomeModalProps {
@@ -44,6 +51,8 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = React.memo(({
   const nextStageId = getNextStageId(hud.stageId);
   const nextStage = nextStageId ? STAGE_BY_ID[nextStageId] : null;
   const stars = hud.earnedStars;
+  const mutatorBonus = computeMutatorShardBonus(hud.activeMutators);
+  const totalVictoryShards = 3 + mutatorBonus;
 
   return (
     <div
@@ -125,11 +134,35 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = React.memo(({
           </span>
         </div>
 
+        {hud.activeMutators.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {hud.activeMutators.map((mId) => {
+              const mut = CHALLENGE_MUTATOR_BY_ID[mId];
+              return (
+                <span
+                  key={mId}
+                  className="rounded border px-1.5 py-0.5 text-[10px] font-bold text-slate-200"
+                  style={{ borderColor: `${mut.accentColor}77` }}
+                >
+                  {mut.shortName}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         {isVictory && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
             <Sparkles className="h-4 w-4 text-amber-300 shrink-0" aria-hidden="true" />
             <span>
-              Victory Reward: <strong className="font-mono-num text-amber-300">+3 Mastery Shards</strong> (Balance: {hud.masteryShards})
+              Victory Reward:{' '}
+              <strong className="font-mono-num text-amber-300">
+                +{totalVictoryShards} Mastery Shards
+              </strong>
+              {mutatorBonus > 0 && (
+                <span className="text-amber-200/85"> (3 Base + {mutatorBonus} Mutator)</span>
+              )}{' '}
+              (Balance: {hud.masteryShards})
             </span>
           </div>
         )}

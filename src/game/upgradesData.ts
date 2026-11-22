@@ -9,6 +9,8 @@ import type {
   PerkDef,
   PerkId,
   RuneType,
+  ChallengeMutatorDef,
+  ChallengeMutatorId,
 } from './types';
 
 export const HERO_TALENT_TREES: Record<HeroId, HeroTalentTree> = {
@@ -722,3 +724,64 @@ export const RUNE_META: Record<
   arcane: { label: 'Arcane Rune', color: '#c084fc', shortText: 'ARCANE' },
   regen: { label: 'Regen Rune', color: '#34d399', shortText: 'REGEN' },
 };
+
+export const CHALLENGE_MUTATORS: ChallengeMutatorDef[] = [
+  {
+    id: 'half_gold',
+    name: 'Economy Crisis',
+    shortName: 'Austerity',
+    summary: '-30% Starting Gold & -20% Creep Bounties (+1 Shard)',
+    shardBonus: 1,
+    accentColor: '#facc15',
+  },
+  {
+    id: 'double_boss_hp',
+    name: 'Titan Roshan',
+    shortName: 'Titan Boss',
+    summary: '+75% Roshan & Catapult HP (+1 Shard)',
+    shardBonus: 1,
+    accentColor: '#f97316',
+  },
+  {
+    id: 'eternal_night',
+    name: 'Nightfall Curse',
+    shortName: 'Eternal Night',
+    summary: 'Permanent Night (-10% non-TrueSight range) (+1 Shard)',
+    shardBonus: 1,
+    accentColor: '#818cf8',
+  },
+  {
+    id: 'swift_dire',
+    name: 'Bloodlust March',
+    shortName: 'Swift Dire',
+    summary: '+25% Dire creep movement speed (+1 Shard)',
+    shardBonus: 1,
+    accentColor: '#ef4444',
+  },
+  {
+    id: 'fragile_ancient',
+    name: 'Glass Citadel',
+    shortName: '5 HP Glass',
+    summary: 'Cap Ancient max health at 5 HP (+1 Shard)',
+    shardBonus: 1,
+    accentColor: '#fb7185',
+  },
+  {
+    id: 'open_mazing',
+    name: 'Labyrinth Arena',
+    shortName: 'Open Mazing',
+    summary: 'Creeps path across open Stone Pads — sculpt winding mazes with Heroes & Barricades!',
+    shardBonus: 0,
+    accentColor: '#38bdf8',
+  },
+];
+
+export const CHALLENGE_MUTATOR_BY_ID: Record<ChallengeMutatorId, ChallengeMutatorDef> = {
+  half_gold: CHALLENGE_MUTATORS[0],
+  double_boss_hp: CHALLENGE_MUTATORS[1],
+  eternal_night: CHALLENGE_MUTATORS[2],
+  swift_dire: CHALLENGE_MUTATORS[3],
+  fragile_ancient: CHALLENGE_MUTATORS[4],
+  open_mazing: CHALLENGE_MUTATORS[5],
+};
+

@@ -7,6 +7,8 @@ import {
   STAGES_BY_TIER,
 } from './stages';
 import {
+  CHALLENGE_MUTATOR_BY_ID,
+  CHALLENGE_MUTATORS,
   HERO_SYNERGIES,
   HERO_TALENT_TREES,
   HERO_ULTIMATES,
@@ -47,8 +49,16 @@ export const TREE_CHOP_COST = 55;
 export const HERO_RELOCATE_COST = 30;
 export const VANGUARD_COOLDOWN = 20;
 export const VANGUARD_COST = 40;
+export const BARRICADE_COST = 25;
+export const PARAGON_COST = 360;
+export const CARAVAN_COST = 110;
+export const CARAVAN_INCOME_PER_STACK = 22;
+export const MAX_CARAVAN_STACKS = 4;
+export const MERCENARY_SEND_COOLDOWN = 25;
 
 export {
+  CHALLENGE_MUTATOR_BY_ID,
+  CHALLENGE_MUTATORS,
   DEFAULT_STAGE_ID,
   getNextStageId,
   HERO_SYNERGIES,

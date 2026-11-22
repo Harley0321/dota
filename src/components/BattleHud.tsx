@@ -2,46 +2,84 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Axe,
+  BarChart3,
+  BrickWall,
   ChevronDown,
   ChevronUp,
   Clock,
   Crosshair,
+  Crown,
   FastForward,
+  Flame,
+  Hammer,
   Lock,
   MapPin,
+  Moon,
+  Move,
   Pause,
   Play,
   Repeat,
   RotateCcw,
+  Send,
   Settings,
   Shield,
   Sparkles,
+  Sun,
+  Trash2,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { ACHIEVEMENT_CATALOG } from '../game/achievements';
 import {
+  BARRICADE_COST,
+  CARAVAN_COST,
+  CARAVAN_INCOME_PER_STACK,
   GAME_MODE_BY_ID,
   HERO_BY_ID,
   HERO_LIST,
+  HERO_RELOCATE_COST,
+  HERO_SYNERGIES,
+  HERO_TALENT_TREES,
+  HERO_ULTIMATES,
   ITEM_BY_ID,
   ITEM_LIST,
+  MAX_CARAVAN_STACKS,
+  PARAGON_COST,
+  PERK_BY_ID,
   SPELL_LIST,
   STAGE_BY_ID,
+  STAGE_LIST,
+  TREE_CHOP_COST,
+  VANGUARD_COST,
 } from '../game/data';
 import {
   calculateHeroDps,
   calculateTowerStats,
   canAfford,
+  canAscendToParagon,
   computeMasteryBonuses,
+  getAvailableItemRecipes,
+  getItemSellValue,
   getNextWavePreview,
   getSellValue,
   getUpgradeCost,
   getXpForNextLevel,
+  type TowerStatsContext,
 } from '../game/rules';
-import type { HeroId, HudSnapshot, ItemId, SpellId, TargetPriority } from '../game/types';
+import type {
+  HeroId,
+  HudSnapshot,
+  ItemId,
+  MercenarySendId,
+  SpellId,
+  TalentBranchChoice,
+  TargetPriority,
+} from '../game/types';
 import { CreepPreviewIcon } from './CreepPreviewIcon';
 import { GoldIncomeHud } from './GoldIncomeHud';
 import { HeroSpriteIcon } from './HeroSpriteIcon';
@@ -63,8 +101,24 @@ interface BattleHudProps {
   onOpenForge: () => void;
   onOpenAchievements: () => void;
   onOpenSettings: () => void;
+  onOpenAnalytics: () => void;
   onUpgradeTower: () => void;
+  onSelectTalent: (towerId: number, level: 2 | 3, branch: TalentBranchChoice) => void;
+  onCastUltimate: (towerId: number) => void;
+  onToggleUltAutoCast: (towerId: number) => void;
   onEquipItem: (itemId: ItemId) => void;
+  onCraftMythicItem: (recipeIndex?: number) => void;
+  onSellTowerItem: (slotIdx: number) => void;
+  onBeginTransferItem: (towerId: number, slotIdx: number) => void;
+  onBeginRelocateTower: (towerId: number) => void;
+  onAscendParagon: () => void;
+  onBeginChopTree: () => void;
+  onBeginSummonVanguard: () => void;
+  onToggleBarricadeMode: () => void;
+  onCancelActiveModes: () => void;
+  onInvestCaravan: () => void;
+  onSendMercenary: (kind: MercenarySendId) => void;
+  onToggleEnrageWave: () => void;
   onSellTower: () => void;
   onSetTowerPriority: (priority: TargetPriority) => void;
   onFocusTower: (towerId: number) => void;
@@ -76,6 +130,14 @@ const SHORT_ITEM_LABELS: Record<ItemId, string> = {
   desolator: 'Desolator',
   maelstrom: 'Maelstrom',
   agh_shard: 'Shard',
+  monkey_king_bar: 'MKB',
+  hand_of_midas: 'Midas',
+  octarine_core: 'Octarine',
+  bloodthorn: 'Bloodthorn',
+  stygian_reaver: 'Stygian',
+  mjollnir_scepter: 'Mjollnir',
+  divine_bloodthorn: 'True Thorn',
+  philosophers_crown: 'Midas Crown',
 };
 
 const SHORT_SPELL_LABELS: Record<SpellId, string> = {
@@ -103,6 +165,8 @@ const TARGET_PRIORITY_OPTIONS: Array<{ id: TargetPriority; label: string; hint: 
   { id: 'last', label: 'Last', hint: 'Closest to Dire Gate [T]' },
   { id: 'strong', label: 'Strong', hint: 'Highest HP / Boss priority [T]' },
   { id: 'close', label: 'Close', hint: 'Nearest creep to hero [T]' },
+  { id: 'shielded', label: 'Shields', hint: 'Focus shielded creeps [T]' },
+  { id: 'stealth', label: 'Stealth', hint: 'Focus Stalkers & fast creeps [T]' },
 ];
 
 function formatGameClock(totalSeconds: number): string {
@@ -129,8 +193,24 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   onOpenForge,
   onOpenAchievements,
   onOpenSettings,
+  onOpenAnalytics,
   onUpgradeTower,
+  onSelectTalent,
+  onCastUltimate,
+  onToggleUltAutoCast,
   onEquipItem,
+  onCraftMythicItem,
+  onSellTowerItem,
+  onBeginTransferItem,
+  onBeginRelocateTower,
+  onAscendParagon,
+  onBeginChopTree,
+  onBeginSummonVanguard,
+  onToggleBarricadeMode,
+  onCancelActiveModes,
+  onInvestCaravan,
+  onSendMercenary,
+  onToggleEnrageWave,
   onSellTower,
   onSetTowerPriority,
   onFocusTower,
@@ -150,6 +230,28 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   );
   const selectedTower = hud.selectedTower;
   const selectedTowerHero = selectedTower ? HERO_BY_ID[selectedTower.heroId] : null;
+  const selectedTowerSynergies = useMemo(
+    () =>
+      selectedTower
+        ? HERO_SYNERGIES.filter((s) => selectedTower.activeSynergies.includes(s.id))
+        : [],
+    [selectedTower],
+  );
+  const selectedTowerContext: TowerStatsContext | undefined = selectedTower
+    ? {
+        talentLv2: selectedTower.talentLv2,
+        talentLv3: selectedTower.talentLv3,
+        synergies: selectedTowerSynergies,
+        perks: hud.activePerks,
+        doubleDamageActive: hud.activeRuneBuffs.doubleDamage > 0,
+        hasteRuneActive: hud.activeRuneBuffs.haste > 0,
+        arcaneRuneActive: hud.activeRuneBuffs.arcane > 0,
+        isNightTime: hud.isNightTime,
+        godStrengthActive:
+          selectedTower.heroId === 'storm_knight' && selectedTower.ultActiveTimer > 0,
+        isParagon: Boolean(selectedTower.isParagon),
+      }
+    : undefined;
   const selectedTowerStats =
     selectedTower && selectedTowerHero
       ? calculateTowerStats(
@@ -158,6 +260,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           selectedTower.items,
           hud.glyphActiveTimer > 0,
           masteryBonuses,
+          selectedTowerContext,
         )
       : null;
   const selectedTowerDps = selectedTowerStats ? calculateHeroDps(selectedTowerStats) : 0;
@@ -169,6 +272,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           selectedTower.items,
           hud.glyphActiveTimer > 0,
           masteryBonuses,
+          selectedTowerContext,
         )
       : null;
   const nextLevelDpsDelta =
@@ -186,6 +290,30 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
         : 0;
   const selectedTowerJustLeveled = Boolean(selectedTower && selectedTower.levelUpTimer > 0);
   const recentLevelUpHero = hud.recentLevelUp ? HERO_BY_ID[hud.recentLevelUp.heroId] : null;
+  const availableRecipes = useMemo(
+    () => (selectedTower ? getAvailableItemRecipes(selectedTower.items) : []),
+    [selectedTower],
+  );
+  const canParagon = useMemo(() => {
+    if (!selectedTower) return false;
+    const pseudoTowers = hud.towerAnalytics.map((a) => ({
+      id: a.towerId,
+      level: a.level,
+      isParagon: a.isParagon,
+      col: 0,
+      row: 0,
+    }));
+    return canAscendToParagon(
+      {
+        id: selectedTower.id,
+        level: selectedTower.level,
+        isParagon: selectedTower.isParagon,
+        col: selectedTower.col,
+        row: selectedTower.row,
+      },
+      pseudoTowers,
+    );
+  }, [selectedTower, hud.towerAnalytics]);
 
   const selectedBuildHeroDef = hud.selectedBuildHero
     ? HERO_BY_ID[hud.selectedBuildHero]
@@ -198,6 +326,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           [],
           hud.glyphActiveTimer > 0,
           masteryBonuses,
+          { perks: hud.activePerks, isNightTime: hud.isNightTime },
         ),
       )
     : 0;
@@ -236,7 +365,15 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   const isTurbo = hud.speedMultiplier === 3;
   const supplyCapped = hud.maxTowers !== null && hud.towersCount >= hud.maxTowers;
   const formattedClock = formatGameClock(hud.elapsedSeconds);
-  const activeStage = STAGE_BY_ID[hud.stageId];
+  const activeStage = STAGE_BY_ID[hud.stageId] ?? STAGE_LIST[0];
+  const hasInteractiveMode = Boolean(
+    hud.targetingSpell ||
+      hud.relocatingTowerId !== null ||
+      hud.choppingTreeMode ||
+      hud.summoningVanguardMode ||
+      hud.placingBarricadeMode ||
+      hud.transferringItemSlot !== null,
+  );
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-2">
@@ -406,11 +543,71 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               </div>
             </div>
 
-            <GoldIncomeHud goldByWave={hud.goldByWave} currentWave={hud.wave} />
+            <div className="hidden 2xl:block shrink-0">
+              <GoldIncomeHud goldByWave={hud.goldByWave} currentWave={hud.wave} />
+            </div>
+
+            {/* Day/Night Cycle & World Buffs Pill */}
+            <div className="pointer-events-auto hidden lg:flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-bold shadow-md shrink-0">
+              <span
+                data-testid="day-night-badge"
+                title={
+                  hud.isNightTime
+                    ? 'Nightfall: -10% Attack Range for heroes without True Sight'
+                    : 'Daylight: +8% Attack Range for all heroes'
+                }
+                className={`inline-flex items-center gap-1 ${
+                  hud.isNightTime ? 'text-indigo-300' : 'text-amber-300'
+                }`}
+              >
+                {hud.isNightTime ? (
+                  <Moon className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <Sun className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span>{hud.isNightTime ? 'Night -10%' : 'Day +8%'}</span>
+              </span>
+
+              {hud.aegisCharges > 0 && (
+                <span
+                  data-testid="aegis-charge-badge"
+                  title={`Aegis Charges: ${hud.aegisCharges} (Blocks fatal Ancient breach)`}
+                  className="inline-flex items-center gap-0.5 border-l border-slate-700 pl-1.5 text-yellow-300 font-mono-num"
+                >
+                  <Shield className="h-3 w-3" aria-hidden="true" />
+                  Aegis x{hud.aegisCharges}
+                </span>
+              )}
+
+              {hud.caravanCount > 0 && (
+                <span
+                  title={`Citadel Caravans: +${hud.caravanIncomePerWave}g each wave cleared`}
+                  className="border-l border-slate-700 pl-1.5 text-emerald-300 font-mono-num"
+                >
+                  +{hud.caravanIncomePerWave}g/W
+                </span>
+              )}
+
+              {hud.activeRuneBuffs.doubleDamage > 0 && (
+                <span className="border-l border-slate-700 pl-1.5 text-sky-300 font-mono-num">
+                  DD {hud.activeRuneBuffs.doubleDamage.toFixed(0)}s
+                </span>
+              )}
+              {hud.activeRuneBuffs.haste > 0 && (
+                <span className="border-l border-slate-700 pl-1.5 text-rose-300 font-mono-num">
+                  Haste {hud.activeRuneBuffs.haste.toFixed(0)}s
+                </span>
+              )}
+              {hud.activeRuneBuffs.arcane > 0 && (
+                <span className="border-l border-slate-700 pl-1.5 text-purple-300 font-mono-num">
+                  Arc {hud.activeRuneBuffs.arcane.toFixed(0)}s
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Top-Right Compact Utility Controls */}
-          <div className="pointer-events-auto ml-auto sm:ml-0 flex items-center gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
+          <div className="pointer-events-auto ml-auto sm:ml-0 flex items-center gap-0.5 sm:gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
           <button
             type="button"
             tabIndex={-1}
@@ -422,7 +619,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             aria-label={`Cycle battle speed, currently ${hud.speedMultiplier}x`}
             aria-pressed={isFastForward}
             title={`Battle Speed ${hud.speedMultiplier}x — click to cycle 1x / 2x / 3x`}
-            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isTurbo
                 ? 'bg-rose-500 text-slate-950 ring-1 ring-rose-300/80 shadow-[0_0_10px_rgba(244,63,94,0.35)]'
                 : isFastForward
@@ -436,7 +633,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             />
             <span className="font-mono-num">{hud.speedMultiplier}x</span>
             {isFastForward && (
-              <span className="hidden lg:inline text-[9px] font-extrabold uppercase tracking-wider">
+              <span className="hidden 2xl:inline text-[9px] font-extrabold uppercase tracking-wider">
                 {isTurbo ? 'Turbo' : 'Fast'}
               </span>
             )}
@@ -457,14 +654,34 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 ? 'Auto-Wave ON [A] — Next wave launches automatically after 1.8s'
                 : 'Auto-Wave OFF [A] — Click to enable quick automatic waves'
             }
-            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hud.autoWave
                 ? 'bg-emerald-500 text-slate-950 ring-1 ring-emerald-300/70'
                 : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
             }`}
           >
             <Repeat className="h-3 w-3" aria-hidden="true" />
-            <span className="hidden md:inline">Auto</span>
+            <span className="hidden xl:inline">Auto</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-analytics-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenAnalytics();
+            }}
+            aria-label="Open DPS Analytics & Sandbox Lab"
+            title="Live DPS Leaderboard, Perks & Sandbox Lab"
+            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              hud.sandboxMode
+                ? 'bg-purple-500/25 text-purple-200 ring-1 ring-purple-400/60'
+                : 'bg-slate-800/90 text-sky-200 hover:bg-slate-700'
+            }`}
+          >
+            <BarChart3 className="h-3 w-3 text-sky-300" aria-hidden="true" />
+            <span className="hidden xl:inline">{hud.sandboxMode ? 'Sandbox' : 'DPS'}</span>
           </button>
 
           <button
@@ -477,10 +694,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={`Open Citadel Mastery Tree (${hud.masteryShards} shards)`}
             title={`Citadel Mastery Tree (${hud.masteryShards} Shards)`}
-            className="inline-flex h-6 sm:h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 sm:px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-6 sm:h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
-            <span className="hidden lg:inline">Mastery</span>
+            <span className="hidden 2xl:inline">Mastery</span>
             <span className="font-mono-num text-[10px] sm:text-[11px] text-amber-300">
               {hud.masteryShards}
             </span>
@@ -495,7 +712,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={`View achievements (${unlockedCount} of ${totalAchievements} unlocked)`}
             title={`Achievements (${unlockedCount}/${totalAchievements})`}
-            className="hidden sm:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trophy className="h-3 w-3 text-amber-300" aria-hidden="true" />
             <span className="font-mono-num text-[11px]">
@@ -511,10 +728,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onOpenForge();
             }}
             aria-label="Open Arcane Forge image studio"
-            className="hidden md:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-2 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            title="Arcane Forge Hero Portrait Studio"
+            className="hidden md:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            <span>Forge</span>
+            <span className="hidden 2xl:inline">Forge</span>
           </button>
 
           <button
@@ -586,13 +804,145 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onOpenSettings();
             }}
             aria-label="Open settings menu"
-            title="Settings (Audio & Music)"
+            title="Settings (Audio, Maps & Accessibility)"
             className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           </div>
         </div>
+
+        {/* Tactical World & Economy Action Strip (Left side below main readout bar) */}
+        {!hudCollapsed && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-700/75 bg-[#0c1018]/92 px-1.5 py-1 shadow">
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tactical-vanguard-btn"
+                disabled={!hud.summoningVanguardMode && (hud.vanguardCooldown > 0 || !canAfford(hud.gold, VANGUARD_COST))}
+                onClick={onBeginSummonVanguard}
+                title={`Deploy 2 Radiant Vanguard Knights on any lane tile to intercept & tank creeps (${VANGUARD_COST}g)`}
+                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  hud.summoningVanguardMode
+                    ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                    : 'border-slate-700 bg-slate-900 text-sky-200 hover:border-sky-400/60'
+                }`}
+              >
+                <Users className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {hud.vanguardCooldown > 0
+                    ? `Vanguard ${hud.vanguardCooldown.toFixed(0)}s`
+                    : `Vanguard ${VANGUARD_COST}g`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tactical-chop-btn"
+                disabled={!hud.choppingTreeMode && !canAfford(hud.gold, TREE_CHOP_COST)}
+                onClick={onBeginChopTree}
+                title={`Clear a Forest Tree tile into a buildable Stone Pad (${TREE_CHOP_COST}g)`}
+                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  hud.choppingTreeMode
+                    ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                    : 'border-slate-700 bg-slate-900 text-emerald-200 hover:border-emerald-400/60'
+                }`}
+              >
+                <Axe className="h-3 w-3" aria-hidden="true" />
+                <span>Chop {TREE_CHOP_COST}g</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tactical-barricade-btn"
+                onClick={onToggleBarricadeMode}
+                title={`Place or reclaim Arcane Barricades (${BARRICADE_COST}g) to sculpt creep mazing routes without sealing the lane`}
+                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  hud.placingBarricadeMode
+                    ? 'border-blue-400 bg-blue-500/25 text-blue-200'
+                    : 'border-slate-700 bg-slate-900 text-blue-200 hover:border-blue-400/60'
+                }`}
+              >
+                <BrickWall className="h-3 w-3" aria-hidden="true" />
+                <span>Maze ({hud.mazeBarricades.length}) · {BARRICADE_COST}g</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tactical-caravan-btn"
+                disabled={hud.caravanCount >= MAX_CARAVAN_STACKS || !canAfford(hud.gold, CARAVAN_COST)}
+                onClick={onInvestCaravan}
+                title={`Commission a Citadel Caravan (${CARAVAN_COST}g): +${CARAVAN_INCOME_PER_STACK}g passive income every wave cleared`}
+                className="inline-flex h-6 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 text-[10px] font-bold text-amber-200 transition-colors hover:border-amber-400/60 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span>
+                  Caravan {hud.caravanCount}/{MAX_CARAVAN_STACKS} · {CARAVAN_COST}g
+                </span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tactical-courier-btn"
+                disabled={hud.mercenarySendCooldown > 0}
+                onClick={() => onSendMercenary('treasure_courier')}
+                title="Dispatch 2 Golden Couriers into the lane — slay them before they escape for high gold bounties!"
+                className="inline-flex h-6 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 text-[10px] font-bold text-yellow-300 transition-colors hover:border-yellow-400/60 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Send className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {hud.mercenarySendCooldown > 0
+                    ? `Send ${hud.mercenarySendCooldown.toFixed(0)}s`
+                    : 'Send Courier'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tactical-enrage-btn"
+                disabled={hud.waveActive}
+                aria-pressed={hud.enrageNextWave}
+                onClick={onToggleEnrageWave}
+                title="Enrage the next wave: +45% Dire Creep HP & +15% Speed for +55% Gold Bounties & Hero XP!"
+                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  hud.enrageNextWave
+                    ? 'border-red-400 bg-red-500/25 text-red-200'
+                    : 'border-slate-700 bg-slate-900 text-rose-200 hover:border-rose-400/60'
+                }`}
+              >
+                <Flame className="h-3 w-3" aria-hidden="true" />
+                <span>{hud.enrageNextWave ? 'Enraged W+1!' : 'Enrage W+1'}</span>
+              </button>
+
+              {hasInteractiveMode && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="cancel-active-mode-btn"
+                  onClick={onCancelActiveModes}
+                  className="inline-flex h-6 items-center gap-1 rounded border border-rose-400/70 bg-rose-500/25 px-1.5 text-[10px] font-bold text-rose-100 hover:bg-rose-500/35 cursor-pointer"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                  <span>Cancel [Esc]</span>
+                </button>
+              )}
+            </div>
+
+            {hud.activePerks.length > 0 && (
+              <div className="pointer-events-auto hidden md:flex items-center gap-1 rounded-md border border-amber-500/35 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-semibold text-amber-200">
+                <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                <span>
+                  Perks: {hud.activePerks.map((id) => PERK_BY_ID[id]?.name ?? id).join(' · ')}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Centered Sub-Row: Roshan Boss Bar (Priority) -> Level-Up -> Ping -> Status -> Countdown */}
         <div className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1 flex w-max max-w-[92vw] justify-center">
@@ -838,8 +1188,19 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
                   {/* Hero Identity, Live Combat Telemetry & XP Progression Bar */}
                   <div className="min-w-0 flex-1 leading-tight">
-                    <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-100 whitespace-nowrap">
-                      <span className="font-display truncate">{selectedTowerHero.name}</span>
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs sm:text-sm font-bold text-slate-100 whitespace-nowrap">
+                      <span className="font-sans font-extrabold tracking-tight text-slate-50 shrink-0">
+                        {selectedTowerHero.name}
+                      </span>
+                      {selectedTower.isParagon && (
+                        <span
+                          data-testid="inspector-paragon-badge"
+                          className="inline-flex items-center gap-0.5 rounded border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-fuchsia-200"
+                        >
+                          <Crown className="h-2.5 w-2.5" aria-hidden="true" />
+                          Paragon
+                        </span>
+                      )}
                       <span className="hidden sm:inline text-slate-400 font-normal">
                         · {selectedTowerHero.title}
                       </span>
@@ -850,6 +1211,19 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       >
                         Lv{selectedTower.level}/3
                       </span>
+                      {selectedTowerSynergies.map((syn) => (
+                        <span
+                          key={syn.id}
+                          title={`${syn.name}: ${syn.shortEffect}`}
+                          className="hidden md:inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold uppercase"
+                          style={{
+                            borderColor: `${syn.accentColor}88`,
+                            color: syn.accentColor,
+                          }}
+                        >
+                          {syn.name}
+                        </span>
+                      ))}
                       {selectedTowerJustLeveled && (
                         <span className="animate-level-up-pop inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
                           <Sparkles className="h-3 w-3 animate-level-sparkle" aria-hidden="true" />
@@ -920,18 +1294,60 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           style={{ width: `${selectedTowerXpPct}%` }}
                         />
                       </div>
-                      <span className="hidden xl:inline truncate text-[10px] text-slate-400 min-w-0 flex-1">
+                      <span className="hidden 2xl:inline truncate text-[10px] text-slate-400 min-w-0 flex-1">
                         {selectedTowerHero.abilityHint}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Upgrade (with delta) / Dismiss / Close */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                {/* Ultimate + Upgrade + Paragon + Relocate + Dismiss + Close */}
+                <div className="flex flex-wrap items-center gap-1 shrink-0">
+                  {(() => {
+                    const ult = HERO_ULTIMATES[selectedTower.heroId];
+                    const onCd = selectedTower.ultCooldown > 0;
+                    return (
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          data-testid="inspector-cast-ult-btn"
+                          disabled={onCd || selectedTower.disabledTimer > 0}
+                          onClick={() => onCastUltimate(selectedTower.id)}
+                          title={`${ult.name} [U]: ${ult.shortEffect}`}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-l-md border px-2 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                          style={{
+                            borderColor: `${ult.accentColor}88`,
+                            backgroundColor: onCd ? '#0f172a' : `${ult.accentColor}26`,
+                            color: ult.accentColor,
+                          }}
+                        >
+                          <Zap className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {onCd ? `${selectedTower.ultCooldown.toFixed(1)}s` : `${ult.name} [U]`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="inspector-ult-autocast-btn"
+                          aria-pressed={selectedTower.ultAutoCast}
+                          onClick={() => onToggleUltAutoCast(selectedTower.id)}
+                          title="Toggle automatic casting of this Hero's Ultimate when creeps are in range"
+                          className={`inline-flex min-h-[34px] items-center rounded-r-md border border-l-0 px-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                            selectedTower.ultAutoCast
+                              ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
+                              : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Auto
+                        </button>
+                      </div>
+                    );
+                  })()}
+
                   {upgradeCost !== null ? (
                     <button
                       type="button"
+                      data-testid="inspector-upgrade-btn"
                       disabled={!canAfford(hud.gold, upgradeCost)}
                       onClick={onUpgradeTower}
                       title={
@@ -939,9 +1355,9 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           ? `Ascend to Level ${selectedTower.level + 1}: +${nextLevelStats.damage - selectedTowerStats.damage} DMG, +${nextLevelDpsDelta} DPS, +${(nextLevelStats.range - selectedTowerStats.range).toFixed(2)} RNG`
                           : undefined
                       }
-                      className="inline-flex min-h-[36px] sm:min-h-[40px] items-center gap-1.5 rounded-md bg-amber-500 px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-amber-500 px-2.5 text-[11px] font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <span>Upgrade Lv{selectedTower.level + 1}</span>
+                      <span>Lv{selectedTower.level + 1}</span>
                       {nextLevelDpsDelta > 0 && (
                         <span className="hidden lg:inline font-mono-num text-[10px] text-emerald-950">
                           +{nextLevelDpsDelta} DPS
@@ -949,11 +1365,39 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       )}
                       <span className="font-mono-num">· {upgradeCost}g</span>
                     </button>
-                  ) : (
-                    <span className="font-mono-num px-2 text-[11px] font-bold text-amber-300 whitespace-nowrap">
-                      Max Lv3
-                    </span>
-                  )}
+                  ) : !selectedTower.isParagon ? (
+                    <button
+                      type="button"
+                      data-testid="inspector-paragon-btn"
+                      disabled={!canParagon || !canAfford(hud.gold, PARAGON_COST)}
+                      onClick={onAscendParagon}
+                      title={
+                        canParagon
+                          ? `Cosmic Paragon Fusion (${PARAGON_COST}g): Sacrifices 2 nearest Lv3 Heroes for +140% DMG, +45% Spd, +0.9 Rng & True Sight`
+                          : `Requires 2 other deployed Lv3 Heroes to sacrifice (${PARAGON_COST}g)`
+                      }
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-fuchsia-400/70 bg-fuchsia-600/25 px-2 text-[11px] font-bold text-fuchsia-200 transition-colors hover:bg-fuchsia-600/35 disabled:opacity-40 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Paragon {PARAGON_COST}g</span>
+                    </button>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    data-testid="inspector-relocate-btn"
+                    disabled={!canAfford(hud.gold, HERO_RELOCATE_COST)}
+                    onClick={() => onBeginRelocateTower(selectedTower.id)}
+                    title={`Relocate this hero to another open Stone Pad (${HERO_RELOCATE_COST}g)`}
+                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      hud.relocatingTowerId === selectedTower.id
+                        ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                        : 'border-slate-700 bg-slate-900 text-sky-200 hover:border-sky-400/60'
+                    }`}
+                  >
+                    <Move className="h-3 w-3" aria-hidden="true" />
+                    <span className="font-mono-num">{HERO_RELOCATE_COST}g</span>
+                  </button>
 
                   <button
                     type="button"
@@ -965,14 +1409,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         ? `Dismiss hero and refund ${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)} gold`
                         : `Selling is locked in ${activeMode.name}`
                     }
-                    className="inline-flex min-h-[36px] sm:min-h-[40px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2.5 text-[11px] sm:text-xs font-semibold text-red-200 transition-colors hover:bg-red-900/70 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2 text-[11px] font-semibold text-red-200 transition-colors hover:bg-red-900/70 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
                     {!activeMode.allowSelling && (
                       <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
                     )}
                     <span>
                       {activeMode.allowSelling
-                        ? `Dismiss +${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)}g`
+                        ? `+${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)}g`
                         : 'No Sell'}
                     </span>
                   </button>
@@ -981,19 +1425,82 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     type="button"
                     onClick={onCloseTowerInspector}
                     aria-label="Close hero inspector"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 cursor-pointer"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 cursor-pointer"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              {/* Row 2: Targeting Priority Matrix + 2-Slot Hero Inventory + Armory Item Shop */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 border-t border-slate-800/90 pt-1.5">
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {/* Target Priority Segmented Control (First | Last | Strong | Close) */}
+              {/* Branching Lv2 & Lv3 Talents Strip */}
+              {selectedTower.level >= 2 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-1 text-[10px]">
+                  {(() => {
+                    const tree = HERO_TALENT_TREES[selectedTower.heroId];
+                    return (
+                      <>
+                        {selectedTower.talentLv2 === null ? (
+                          <div className="flex items-center gap-1" data-testid="talent-picker-lv2">
+                            <span className="font-bold uppercase text-amber-300">Lv2 Talent:</span>
+                            {(['a', 'b'] as TalentBranchChoice[]).map((branch) => {
+                              const opt = tree.lv2[branch];
+                              return (
+                                <button
+                                  key={branch}
+                                  type="button"
+                                  data-testid={`talent-lv2-${branch}`}
+                                  onClick={() => onSelectTalent(selectedTower.id, 2, branch)}
+                                  title={opt.shortEffect}
+                                  className="rounded border border-amber-400/55 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/30 cursor-pointer"
+                                >
+                                  {opt.name} ({opt.shortEffect})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="rounded border border-emerald-500/40 bg-emerald-950/40 px-2 py-0.5 font-semibold text-emerald-200">
+                            Lv2: {tree.lv2[selectedTower.talentLv2].name}
+                          </span>
+                        )}
+
+                        {selectedTower.level >= 3 &&
+                          (selectedTower.talentLv3 === null ? (
+                            <div className="flex items-center gap-1" data-testid="talent-picker-lv3">
+                              <span className="font-bold uppercase text-sky-300">Lv3 Talent:</span>
+                              {(['a', 'b'] as TalentBranchChoice[]).map((branch) => {
+                                const opt = tree.lv3[branch];
+                                return (
+                                  <button
+                                    key={branch}
+                                    type="button"
+                                    data-testid={`talent-lv3-${branch}`}
+                                    onClick={() => onSelectTalent(selectedTower.id, 3, branch)}
+                                    title={opt.shortEffect}
+                                    className="rounded border border-sky-400/55 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+                                  >
+                                    {opt.name} ({opt.shortEffect})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <span className="rounded border border-sky-500/40 bg-sky-950/40 px-2 py-0.5 font-semibold text-sky-200">
+                              Lv3: {tree.lv3[selectedTower.talentLv3].name}
+                            </span>
+                          ))}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* Row 2: Targeting Priority + 2-Slot Inventory + Mythic Forge, then Armory Item Shop */}
+              <div className="flex flex-col gap-1 border-t border-slate-800/90 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  {/* Target Priority Segmented Control */}
                   <div
-                    className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#080b12] p-0.5"
+                    className="flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#080b12] p-0.5 shrink-0"
                     role="group"
                     aria-label="Hero targeting priority [T]"
                   >
@@ -1019,8 +1526,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     })}
                   </div>
 
-                  {/* Equipped 2-Slot Inventory */}
-                  <div className="flex items-center gap-1 shrink-0">
+                  {/* Equipped 2-Slot Inventory with Transfer & Sell + Mythic Forge */}
+                  <div className="flex flex-wrap items-center gap-1">
                     <span className="font-mono-num text-[10px] font-semibold text-slate-400">
                       {selectedTower.items.length}/2
                     </span>
@@ -1049,14 +1556,56 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                             aria-hidden="true"
                           />
                           <span>{itemDef ? SHORT_ITEM_LABELS[itemDef.id] : 'Empty'}</span>
+                          {itemDef && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onBeginTransferItem(selectedTower.id, slotIdx)}
+                                aria-label={`Transfer ${itemDef.name} to another hero`}
+                                title={`Move ${itemDef.name} to another Hero`}
+                                className="ml-0.5 text-sky-300 hover:text-sky-200 cursor-pointer"
+                              >
+                                <Move className="h-2.5 w-2.5" aria-hidden="true" />
+                              </button>
+                              {activeMode.allowSelling && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSellTowerItem(slotIdx)}
+                                  aria-label={`Sell ${itemDef.name} (+${getItemSellValue(itemDef.id)}g)`}
+                                  title={`Sell ${itemDef.name} for +${getItemSellValue(itemDef.id)}g`}
+                                  className="text-rose-300 hover:text-rose-200 cursor-pointer"
+                                >
+                                  <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </>
+                          )}
                         </div>
+                      );
+                    })}
+
+                    {availableRecipes.map((recipe, idx) => {
+                      const mythicDef = ITEM_BY_ID[recipe.resultId];
+                      return (
+                        <button
+                          key={recipe.resultId}
+                          type="button"
+                          data-testid="forge-mythic-btn"
+                          disabled={!canAfford(hud.gold, recipe.combineCost)}
+                          onClick={() => onCraftMythicItem(idx)}
+                          title={`Combine into Mythic ${mythicDef.name}: ${mythicDef.shortEffect} (${recipe.combineCost}g)`}
+                          className="inline-flex h-6 items-center gap-1 rounded border border-fuchsia-400/70 bg-fuchsia-600/25 px-2 text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-600/40 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Hammer className="h-3 w-3" aria-hidden="true" />
+                          <span>Forge {mythicDef.name} {recipe.combineCost}g</span>
+                        </button>
                       );
                     })}
                   </div>
                 </div>
 
                 {/* Armory Item Shop */}
-                <div className="flex items-center gap-1 overflow-x-auto">
+                <div className="flex flex-wrap items-center gap-1">
                   {ITEM_LIST.map((item) => {
                     const disabled =
                       selectedTower.items.length >= 2 || !canAfford(hud.gold, item.cost);
@@ -1067,15 +1616,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         disabled={disabled}
                         onClick={() => onEquipItem(item.id)}
                         title={`${item.name}: ${item.shortEffect} (${item.cost}g)`}
-                        className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] sm:text-[11px] font-medium text-slate-200 transition-colors hover:border-amber-400/60 hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                        className="inline-flex min-h-[26px] items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-medium text-slate-200 transition-colors hover:border-amber-400/60 hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                       >
                         <span
                           className="h-2 w-2 rounded-[2px] shrink-0"
                           style={{ backgroundColor: item.accentColor }}
                           aria-hidden="true"
                         />
-                        <span className="2xl:hidden">{SHORT_ITEM_LABELS[item.id]}</span>
-                        <span className="hidden 2xl:inline">{item.name}</span>
+                        <span>{SHORT_ITEM_LABELS[item.id]}</span>
                         <span className="font-mono-num font-bold text-amber-300">
                           {item.cost}g
                         </span>

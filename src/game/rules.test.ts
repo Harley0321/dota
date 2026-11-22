@@ -3,18 +3,32 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  BARRICADE_COST,
+  CARAVAN_COST,
+  CARAVAN_INCOME_PER_STACK,
+  CHALLENGE_MUTATORS,
   GAME_MODE_LIST,
   getNextStageId,
   HERO_BY_ID,
   HERO_LIST,
+  HERO_RELOCATE_COST,
+  HERO_SYNERGIES,
+  HERO_TALENT_TREES,
+  HERO_ULTIMATES,
   INITIAL_MASTERY_SHARDS,
   INTER_WAVE_COUNTDOWN_SECONDS,
+  ITEM_RECIPES,
   MAP_GRID,
   MASTERY_NODE_LIST,
+  MAX_CARAVAN_STACKS,
+  PARAGON_COST,
+  PERK_LIST,
   resolveStageId,
   STAGE_BY_ID,
   STAGE_LIST,
   STAGES_BY_TIER,
+  TREE_CHOP_COST,
+  VANGUARD_COST,
 } from './data';
 import {
   ACHIEVEMENT_BY_ID,
@@ -32,18 +46,27 @@ import {
   calculateInterestGold,
   calculateTowerStats,
   canAfford,
+  canAscendToParagon,
+  canPlaceMazeBlocker,
   checkOutcome,
   computeBoardViewport,
   computeEarnedStars,
+  computeHeroSynergies,
   computeMasteryBonuses,
+  computeMazeLanes,
+  computeMutatorShardBonus,
   createCreepInstance,
   createInitialGoldByWave,
   createWavePlan,
+  getAvailableItemRecipes,
   getEffectiveStageLanes,
+  getItemSellValue,
   getNextWavePreview,
+  getParagonSacrificeIds,
   getSellValue,
   getUpgradeCost,
   getXpForNextLevel,
+  isNightWave,
   isTileBuildable,
   recordWaveGold,
   scaleCreepBounty,
@@ -51,6 +74,7 @@ import {
   selectTowerTarget,
   validateStageDefinition,
 } from './rules';
+import { buildCustomStageDef, CUSTOM_STAGE_LIST, deleteCustomStage, registerCustomStage } from './stages';
 
 test('isTileBuildable respects pad tiles and occupied towers', () => {
   assert.equal(isTileBuildable(MAP_GRID, 2, 0, []), true); // pad
@@ -1440,6 +1464,279 @@ test('stage completion triggers a triumphant multi-voice fanfare scaled by earne
     victorySpy.mock.restore();
   }
 });
+
+test('Group A1: branching hero talents, signature ultimates, auto-cast, mythic crafting, and item sell/transfer', () => {
+  assert.equal(Object.keys(HERO_TALENT_TREES).length, HERO_LIST.length);
+  assert.equal(Object.keys(HERO_ULTIMATES).length, HERO_LIST.length);
+  assert.equal(ITEM_RECIPES.length, 4);
+
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 3000;
+
+  assert.equal(engine.tryDeployHero('storm_knight', 2, 1), true);
+  assert.equal(engine.tryDeployHero('flame_weaver', 4, 1), true);
+  const sven = engine.towers[0];
+  const lina = engine.towers[1];
+
+  // Upgrade Sven to Lv3 & choose talents
+  engine.selectTower(sven.id);
+  assert.equal(engine.upgradeSelectedTower(), true);
+  assert.equal(engine.upgradeSelectedTower(), true);
+  assert.equal(sven.level, 3);
+
+  assert.equal(engine.selectTowerTalent(sven.id, 2, 'a'), true);
+  assert.equal(engine.selectTowerTalent(sven.id, 2, 'b'), false, 'Cannot pick Lv2 talent twice');
+  assert.equal(engine.selectTowerTalent(sven.id, 3, 'a'), true);
+
+  const baseSven = calculateTowerStats(HERO_BY_ID.storm_knight, 3, [], false);
+  const talentedSven = calculateTowerStats(HERO_BY_ID.storm_knight, 3, [], false, undefined, {
+    talentLv2: 'a',
+    talentLv3: 'a',
+  });
+  assert.ok(talentedSven.damage > baseSven.damage);
+  assert.ok(talentedSven.splashRadius > baseSven.splashRadius);
+
+  // Cast Ultimate + Auto-cast toggle
+  assert.equal(engine.castTowerUltimate(sven.id), true);
+  assert.ok(sven.ultActiveTimer > 0);
+  assert.ok(sven.ultCooldown > 0);
+  assert.equal(engine.castTowerUltimate(sven.id), false, 'Cannot cast while on cooldown');
+  assert.equal(engine.toggleTowerUltAutoCast(sven.id), true);
+
+  // Equip Crystalys + Desolator -> Mythic Stygian Daedalus forge
+  assert.equal(engine.equipItemOnSelectedTower('crystalys'), true);
+  assert.equal(engine.equipItemOnSelectedTower('desolator'), true);
+  const recipes = getAvailableItemRecipes(sven.items);
+  assert.equal(recipes.length, 1);
+  assert.equal(recipes[0].resultId, 'stygian_reaver');
+  assert.equal(engine.craftMythicItemOnSelectedTower(0), true);
+  assert.deepEqual(sven.items, ['stygian_reaver']);
+
+  // Transfer mythic item to Lina, then sell
+  assert.equal(engine.beginTransferItem(sven.id, 0), true);
+  engine.handleTileClick(lina.col, lina.row, lina.col + 0.5, lina.row + 0.5);
+  assert.deepEqual(sven.items, []);
+  assert.deepEqual(lina.items, ['stygian_reaver']);
+  engine.selectTower(lina.id);
+  const goldBeforeSell = engine.gold;
+  const expectedSell = getItemSellValue('stygian_reaver');
+  assert.equal(engine.sellSelectedTowerItem(0), true);
+  assert.equal(engine.gold, goldBeforeSell + expectedSell);
+  assert.deepEqual(lina.items, []);
+});
+
+test('Group A2: milestone perk draft, vanguard barracks, chop tree, relocate, day/night, synergies, enrage & sandbox', () => {
+  assert.equal(PERK_LIST.length, 12);
+  assert.equal(HERO_SYNERGIES.length, 5);
+  assert.equal(isNightWave(1), false);
+  assert.equal(isNightWave(3), true);
+
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 2000;
+
+  // Milestone wave 3 clear opens perk draft
+  engine.wave = 3;
+  engine.waveActive = true;
+  (engine as unknown as { pendingSpawns: unknown[]; pendingSpawnCursor: number }).pendingSpawns = [];
+  (engine as unknown as { pendingSpawnCursor: number }).pendingSpawnCursor = 0;
+  engine.creeps = [];
+  engine.step(0.05);
+  assert.ok(engine.pendingPerkChoices && engine.pendingPerkChoices.length === 3);
+  const chosenPerk = engine.pendingPerkChoices[0];
+  assert.equal(engine.pickPerk(chosenPerk), true);
+  assert.equal(engine.pendingPerkChoices, null);
+  assert.ok(engine.activePerks.includes(chosenPerk));
+
+  // Duo Hero Synergy detection
+  assert.equal(engine.tryDeployHero('crystal_maiden', 2, 1), true);
+  assert.equal(engine.tryDeployHero('flame_weaver', 3, 1), true);
+  assert.ok(engine.towers[0].activeSynergies.includes('arcane_sisters'));
+  assert.ok(engine.towers[1].activeSynergies.includes('arcane_sisters'));
+  const synMap = computeHeroSynergies(engine.towers);
+  assert.equal(synMap.get(engine.towers[0].id)?.[0].id, 'arcane_sisters');
+
+  // Relocate hero
+  const cm = engine.towers[0];
+  assert.equal(engine.beginRelocateTower(cm.id), true);
+  const goldPreRelocate = engine.gold;
+  engine.handleTileClick(4, 1, 4.5, 1.5);
+  assert.equal(cm.col, 4);
+  assert.equal(cm.row, 1);
+  assert.equal(engine.gold, goldPreRelocate - HERO_RELOCATE_COST);
+
+  // Chop forest tree into buildable pad
+  const forestTile = (() => {
+    const grid = engine.getEffectiveGrid();
+    for (let r = 0; r < grid.length; r++) {
+      for (let c = 0; c < grid[r].length; c++) {
+        if (grid[r][c] === 'forest') return { col: c, row: r };
+      }
+    }
+    return null;
+  })();
+  assert.ok(forestTile);
+  assert.equal(engine.beginChopTreeMode(), true);
+  const goldPreChop = engine.gold;
+  assert.equal(engine.tryChopTreeAt(forestTile.col, forestTile.row), true);
+  assert.equal(engine.gold, goldPreChop - TREE_CHOP_COST);
+  assert.equal(engine.getEffectiveGrid()[forestTile.row][forestTile.col], 'pad');
+
+  // Vanguard Barracks
+  assert.equal(engine.beginSummonVanguard(), true);
+  assert.equal(engine.trySummonVanguardAt(2.5, 2.5, 2, 2), true);
+  assert.equal(engine.guardians.length, 2);
+
+  // Enrage Next Wave & Sandbox Mode & Analytics
+  assert.equal(engine.toggleEnrageNextWave(), true);
+  assert.equal(engine.startNextWave(), true);
+  for (let i = 0; i < 6; i++) engine.step(0.05);
+  assert.ok(engine.creeps.some((c) => c.isEnraged), 'Enraged wave stamps creeps as isEnraged');
+
+  assert.equal(engine.toggleSandboxMode(), true);
+  const gBeforeSandbox = engine.gold;
+  assert.equal(engine.sandboxAddGold(1000), true);
+  assert.equal(engine.gold, gBeforeSandbox + 1000);
+  assert.equal(engine.sandboxResetCooldowns(), true);
+  assert.equal(engine.sandboxSpawnCreep('roshan'), true);
+  assert.ok(engine.getHudSnapshot().towerAnalytics.length === 2);
+});
+
+test('Group B: dynamic mazing, paragon ascension fusion, caravans, mercenaries, workshop, mutators & run persistence', () => {
+  assert.equal(CHALLENGE_MUTATORS.length, 6);
+
+  // 1. Dynamic Mazing & anti-seal BFS validation
+  const baseStage = STAGE_LIST[0];
+  const openBlocked = new Set<string>(['3,1']);
+  const mazeLanes = computeMazeLanes(baseStage, openBlocked, false, true);
+  assert.ok(mazeLanes && mazeLanes.length >= 1, 'Open pad tile can be blocked when alternative pads remain');
+  assert.equal(
+    canPlaceMazeBlocker(baseStage, 1, 2, new Set<string>(), false, false),
+    false,
+    'Single-file lane tile cannot be sealed when open mazing is off',
+  );
+
+  // Open Mazing mutator allows placing barricades and towers to reroute creeps
+  const mazeEngine = new GameEngine();
+  mazeEngine.toggleMutator('open_mazing');
+  mazeEngine.resetMatch(true);
+  mazeEngine.gold = 2000;
+  assert.equal(mazeEngine.isMazingActive(), true);
+  assert.equal(mazeEngine.toggleBarricadeMode(), true);
+  assert.equal(mazeEngine.tryToggleBarricadeAt(2, 1), true);
+  assert.equal(mazeEngine.mazeBarricades.length, 1);
+
+  // 2. Paragon Ascension Fusion (Lv3 Hero + 2 Lv3 sacrifices + 360g)
+  const pads: Array<{ col: number; row: number }> = [];
+  const grid = mazeEngine.getEffectiveGrid();
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] === 'pad' && !mazeEngine.mazeBarricades.some((b) => b.col === c && b.row === r)) {
+        pads.push({ col: c, row: r });
+      }
+    }
+  }
+  assert.ok(pads.length >= 3);
+  assert.equal(mazeEngine.tryDeployHero('storm_knight', pads[0].col, pads[0].row), true);
+  assert.equal(mazeEngine.tryDeployHero('juggernaut', pads[1].col, pads[1].row), true);
+  assert.equal(mazeEngine.tryDeployHero('earthwarden', pads[2].col, pads[2].row), true);
+  for (const t of mazeEngine.towers) {
+    mazeEngine.selectTower(t.id);
+    mazeEngine.upgradeSelectedTower();
+    mazeEngine.upgradeSelectedTower();
+  }
+  const primary = mazeEngine.towers[0];
+  mazeEngine.selectTower(primary.id);
+  assert.equal(canAscendToParagon(primary, mazeEngine.towers), true);
+  assert.equal(getParagonSacrificeIds(primary, mazeEngine.towers).length, 2);
+  assert.equal(mazeEngine.ascendSelectedTowerToParagon(), true);
+  assert.equal(primary.isParagon, true);
+  assert.equal(mazeEngine.towers.length, 1, 'Paragon fusion absorbs the 2 sacrificed Lv3 champions');
+
+  // 3. Citadel Caravans & Mercenary Sends
+  assert.equal(mazeEngine.investCitadelCaravan(), true);
+  assert.equal(mazeEngine.caravanCount, 1);
+  assert.equal(mazeEngine.getHudSnapshot().caravanIncomePerWave, CARAVAN_INCOME_PER_STACK);
+  assert.equal(mazeEngine.sendMercenaryWave('treasure_courier'), true);
+  assert.ok(mazeEngine.creeps.some((c) => c.name === 'Golden Courier'));
+
+  // 4. Custom Map Workshop builder + registration (including dual-spawn Twin Serpent)
+  const customRaw = [
+    'FFPPPPPPPPPPFF',
+    'SLLLLPPPPPPPFF',
+    'FFPPLPPPPLLLLA',
+    'FFPPLLLLLLPPFF',
+    'RRRRRRRRRLRRRR',
+    'FFPPPPPPPLPPFF',
+    'SLLLLLLLLLPPPF',
+    'FFPPPPPPPPPPFF',
+    'FFFFFFFFFFFFFF',
+  ];
+  const built = buildCustomStageDef({
+    id: 'custom_test_arena',
+    name: 'Test Citadel',
+    difficultyLabel: 'Intermediate',
+    themeIdx: 0,
+    rawMap: customRaw,
+  });
+  assert.equal(built.error, null);
+  assert.ok(built.stage);
+  assert.equal(built.stage.lanes.length, 2);
+  registerCustomStage(built.stage);
+  assert.ok(CUSTOM_STAGE_LIST.some((s) => s.id === 'custom_test_arena'));
+  deleteCustomStage('custom_test_arena');
+
+  // 5. Challenge Mutators + Aegis Fatal Save + Neutral Camp Pull + Favorites & Accessibility
+  assert.equal(computeMutatorShardBonus(['half_gold', 'fragile_ancient', 'open_mazing']), 2);
+  const mutEngine = new GameEngine();
+  mutEngine.toggleMutator('half_gold');
+  mutEngine.toggleMutator('fragile_ancient');
+  mutEngine.resetMatch(true);
+  assert.equal(mutEngine.maxAncientHp, 5);
+  assert.equal(mutEngine.ancientHp, 5);
+  assert.ok(mutEngine.gold < 350);
+
+  // Aegis charge saves Ancient from fatal creep breach
+  mutEngine.aegisCharges = 1;
+  mutEngine.ancientHp = 1;
+  const finalLane = mutEngine.getEffectiveLanes()[0];
+  const finalWp = finalLane[finalLane.length - 1];
+  const leaker = createCreepInstance(
+    9001,
+    'roshan',
+    1,
+    finalWp.col + 0.48,
+    finalWp.row + 0.5,
+    'normal',
+    0,
+  );
+  leaker.waypointIdx = finalLane.length - 1;
+  mutEngine.creeps.push(leaker);
+  mutEngine.step(0.05);
+  assert.equal(mutEngine.phase, 'playing', 'Aegis must prevent gameover on fatal breach');
+  assert.equal(mutEngine.aegisCharges, 0);
+  assert.ok(mutEngine.ancientHp >= 3);
+
+  // Neutral Camp pull spawns bonus neutral creeps
+  if (mutEngine.neutralCamps.length > 0) {
+    const camp = mutEngine.neutralCamps[0];
+    assert.equal(mutEngine.pullNeutralCamp(camp.col, camp.row), true);
+    assert.ok(mutEngine.creeps.some((c) => c.isNeutral));
+  }
+
+  // Accessibility & Favorites
+  assert.equal(mutEngine.toggleFavoriteStage('radiant_highground'), true);
+  assert.ok(mutEngine.favoriteStages.includes('radiant_highground'));
+  assert.equal(mutEngine.setReducedMotion(true), true);
+  assert.equal(mutEngine.setColorblindMode(true), true);
+  assert.equal(BARRICADE_COST, 25);
+  assert.equal(PARAGON_COST, 360);
+  assert.equal(CARAVAN_COST, 110);
+  assert.equal(MAX_CARAVAN_STACKS, 4);
+  assert.equal(VANGUARD_COST, 40);
+});
+
 
 
 

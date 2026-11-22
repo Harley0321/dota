@@ -1,15 +1,31 @@
 import { getCreepSprite } from './creepSprites';
-import { GRID_COLS, GRID_ROWS, HERO_BY_ID, ITEM_BY_ID, SPELL_BY_ID } from './data';
+import {
+  GRID_COLS,
+  GRID_ROWS,
+  HERO_BY_ID,
+  HERO_SYNERGIES,
+  ITEM_BY_ID,
+  SPELL_BY_ID,
+} from './data';
 import { GameEngine } from './engine';
 import { paintDotaHero } from './heroSprites';
 import {
   calculateTowerStats,
+  canPlaceMazeBlocker,
   computeBoardViewport,
-  getEffectiveStageLanes,
   isTileBuildable,
   type BoardViewport,
 } from './rules';
-import type { Creep, MeleeSlash, Projectile, StageDef, TacticalPing, Tower } from './types';
+import type {
+  Creep,
+  GridCoord,
+  MeleeSlash,
+  Projectile,
+  StageDef,
+  TacticalPing,
+  TileKind,
+  Tower,
+} from './types';
 
 export { computeBoardViewport, type BoardViewport };
 
@@ -19,10 +35,13 @@ let cachedTerrainCanvas: HTMLCanvasElement | null = null;
 function getTerrainCache(
   vp: BoardViewport,
   stage: StageDef,
+  grid: TileKind[][],
+  effectiveLanes: GridCoord[][],
   reverseTrack: boolean,
+  cacheSig: string,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  const key = `${stage.id}x${reverseTrack ? 'rev' : 'std'}x${vp.boardWidth}x${vp.boardHeight}x${vp.tileSize}`;
+  const key = `${stage.id}x${reverseTrack ? 'rev' : 'std'}x${cacheSig}x${vp.boardWidth}x${vp.boardHeight}x${vp.tileSize}`;
   if (cachedTerrainCanvas && cachedTerrainKey === key) {
     return cachedTerrainCanvas;
   }
@@ -33,8 +52,7 @@ function getTerrainCache(
   const tctx = canvas.getContext('2d');
   if (!tctx) return null;
 
-  const { grid, theme } = stage;
-  const effectiveLanes = getEffectiveStageLanes(stage, reverseTrack);
+  const { theme } = stage;
 
   // Draw static tiles in board-local coordinates
   for (let row = 0; row < GRID_ROWS; row++) {
@@ -146,9 +164,11 @@ export function renderBattlefield(
   const reverseTrack = engine.getMode().reverseTrack;
   const mastery = engine.getMasteryBonuses();
   const vp = computeBoardViewport(width, height, hudCollapsed);
+  const grid = engine.getEffectiveGrid();
+  const effectiveLanes = engine.getEffectiveLanes();
 
-  // Camera shake from decaying trauma^2
-  if (engine.trauma > 0) {
+  // Camera shake from decaying trauma^2 (respecting reducedMotion)
+  if (engine.trauma > 0 && !engine.reducedMotion) {
     const shake = engine.trauma * engine.trauma * 9;
     ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
   }
@@ -160,62 +180,177 @@ export function renderBattlefield(
   ctx.fillRect(vp.offsetX - 4, vp.offsetY - 4, vp.boardWidth + 8, vp.boardHeight + 8);
   ctx.strokeRect(vp.offsetX - 4, vp.offsetY - 4, vp.boardWidth + 8, vp.boardHeight + 8);
 
-  const terrain = getTerrainCache(vp, stage, reverseTrack);
+  const mazingOpen = engine.isOpenMazing();
+  const barricadeSig = engine.mazeBarricades.map((b) => `${b.col},${b.row}`).join(';');
+  const towerSig = mazingOpen ? engine.towers.map((t) => `${t.col},${t.row}`).join(';') : '';
+  const cacheSig = `c${engine.choppedTrees.size}_m${mazingOpen ? 1 : 0}_b${barricadeSig}_t${towerSig}`;
+
+  const terrain = getTerrainCache(vp, stage, grid, effectiveLanes, reverseTrack, cacheSig);
   if (terrain) {
     ctx.drawImage(terrain, vp.offsetX, vp.offsetY);
   }
 
-  // Dire Spawn Portals & Radiant Ancient Crystal
-  drawSpawnGate(ctx, vp, stage, reverseTrack, timeSec);
-  drawAncientShrine(ctx, vp, stage, reverseTrack, engine, timeSec);
-
-  // Between-wave tactical route chevrons guiding path awareness
-  if (!engine.waveActive && engine.phase === 'playing') {
-    drawRouteChevrons(ctx, vp, stage, reverseTrack, timeSec);
+  // Subtle Night atmosphere vignette during Night waves or Eternal Night
+  if (engine.isNightActive()) {
+    ctx.fillStyle = 'rgba(15, 23, 54, 0.24)';
+    ctx.fillRect(vp.offsetX, vp.offsetY, vp.boardWidth, vp.boardHeight);
   }
 
-  // Hover build preview & range ring
-  if (engine.phase === 'playing' && engine.hoveredTile && engine.selectedBuildHero && !engine.targetingSpell) {
+  // Dire Spawn Portals & Radiant Ancient Crystal
+  drawSpawnGate(ctx, vp, effectiveLanes, timeSec);
+  drawAncientShrine(ctx, vp, effectiveLanes, engine, timeSec);
+
+  // Between-wave or mazing tactical route chevrons guiding live path awareness
+  if ((!engine.waveActive || engine.isMazingActive()) && engine.phase === 'playing') {
+    drawRouteChevrons(ctx, vp, effectiveLanes, reverseTrack, timeSec);
+  }
+
+  // Draw Arcane Barricades (Dynamic Mazing)
+  if (engine.mazeBarricades.length > 0) {
+    for (const bar of engine.mazeBarricades) {
+      const bx = vp.offsetX + bar.col * vp.tileSize;
+      const by = vp.offsetY + bar.row * vp.tileSize;
+      const pad = Math.max(3, vp.tileSize * 0.11);
+      ctx.save();
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.fillRect(bx + pad, by + pad, vp.tileSize - pad * 2, vp.tileSize - pad * 2);
+      ctx.strokeRect(bx + pad, by + pad, vp.tileSize - pad * 2, vp.tileSize - pad * 2);
+
+      // Runed diamond crystal core inside barricade
+      const cx = bx + vp.tileSize * 0.5;
+      const cy = by + vp.tileSize * 0.5;
+      const cr = vp.tileSize * 0.2;
+      ctx.fillStyle = '#60a5fa';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - cr);
+      ctx.lineTo(cx + cr, cy);
+      ctx.lineTo(cx, cy + cr);
+      ctx.lineTo(cx - cr, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Draw Neutral Camp Beacons on jungle tiles
+  if (engine.neutralCamps.length > 0) {
+    for (const camp of engine.neutralCamps) {
+      const cx = vp.offsetX + (camp.col + 0.5) * vp.tileSize;
+      const cy = vp.offsetY + (camp.row + 0.5) * vp.tileSize;
+      const r = vp.tileSize * 0.24;
+      const ready = !camp.active && camp.cooldown <= 0;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = ready ? 'rgba(22, 163, 74, 0.78)' : 'rgba(30, 41, 59, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = ready ? '#86efac' : '#64748b';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = ready ? '#f0fdf4' : '#94a3b8';
+      ctx.font = `700 ${Math.max(8, Math.round(vp.tileSize * 0.17))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ready ? 'CAMP' : `${Math.ceil(camp.cooldown)}`, cx, cy + 0.5);
+      ctx.restore();
+    }
+  }
+
+  // Interactive Mode & Build Hover Previews
+  if (engine.phase === 'playing' && engine.hoveredTile && !engine.targetingSpell) {
     const { col, row } = engine.hoveredTile;
     if (col >= 0 && col < GRID_COLS && row >= 0 && row < GRID_ROWS) {
-      const buildable = isTileBuildable(stage.grid, col, row, engine.towers);
-      const hero = HERO_BY_ID[engine.selectedBuildHero];
-      const previewRange = hero.range + mastery.rangeBonus;
+      const tile = grid[row]?.[col];
       const cx = vp.offsetX + (col + 0.5) * vp.tileSize;
       const cy = vp.offsetY + (row + 0.5) * vp.tileSize;
+      const x = vp.offsetX + col * vp.tileSize + 2;
+      const y = vp.offsetY + row * vp.tileSize + 2;
+      const w = vp.tileSize - 4;
 
-      ctx.fillStyle = buildable ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.22)';
-      ctx.fillRect(
-        vp.offsetX + col * vp.tileSize + 2,
-        vp.offsetY + row * vp.tileSize + 2,
-        vp.tileSize - 4,
-        vp.tileSize - 4,
-      );
+      if (engine.choppingTreeMode) {
+        const canChop = tile === 'forest';
+        ctx.fillStyle = canChop ? 'rgba(74, 222, 128, 0.32)' : 'rgba(239, 68, 68, 0.24)';
+        ctx.fillRect(x, y, w, w);
+        ctx.strokeStyle = canChop ? '#4ade80' : '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, w);
+      } else if (engine.placingBarricadeMode) {
+        const existingBar = engine.mazeBarricades.some((b) => b.col === col && b.row === row);
+        const blocked = new Set<string>(engine.mazeBarricades.map((b) => `${b.col},${b.row}`));
+        if (mazingOpen) {
+          for (const t of engine.towers) blocked.add(`${t.col},${t.row}`);
+        }
+        const canPlace =
+          existingBar ||
+          (!engine.towers.some((t) => t.col === col && t.row === row) &&
+            canPlaceMazeBlocker({ grid, lanes: stage.lanes }, col, row, blocked, reverseTrack, mazingOpen));
+        ctx.fillStyle = existingBar
+          ? 'rgba(251, 191, 36, 0.28)'
+          : canPlace
+            ? 'rgba(56, 189, 248, 0.28)'
+            : 'rgba(239, 68, 68, 0.26)';
+        ctx.fillRect(x, y, w, w);
+        ctx.strokeStyle = existingBar ? '#fbbf24' : canPlace ? '#38bdf8' : '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, w);
+      } else if (engine.summoningVanguardMode) {
+        const valid = tile === 'lane' || tile === 'pad';
+        ctx.fillStyle = valid ? 'rgba(56, 189, 248, 0.28)' : 'rgba(239, 68, 68, 0.24)';
+        ctx.fillRect(x, y, w, w);
+        ctx.strokeStyle = valid ? '#38bdf8' : '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, w);
+      } else if (engine.relocatingTowerId !== null) {
+        const canMove =
+          isTileBuildable(grid, col, row, engine.towers) &&
+          !engine.mazeBarricades.some((b) => b.col === col && b.row === row);
+        ctx.fillStyle = canMove ? 'rgba(34, 211, 238, 0.28)' : 'rgba(239, 68, 68, 0.24)';
+        ctx.fillRect(x, y, w, w);
+      } else if (engine.selectedBuildHero) {
+        const blocked = new Set<string>(engine.mazeBarricades.map((b) => `${b.col},${b.row}`));
+        if (mazingOpen) {
+          for (const t of engine.towers) blocked.add(`${t.col},${t.row}`);
+        }
+        const mazingValid =
+          !mazingOpen ||
+          canPlaceMazeBlocker({ grid, lanes: stage.lanes }, col, row, blocked, reverseTrack, true);
+        const buildable =
+          isTileBuildable(grid, col, row, engine.towers) &&
+          !engine.mazeBarricades.some((b) => b.col === col && b.row === row) &&
+          mazingValid;
+        const hero = HERO_BY_ID[engine.selectedBuildHero];
+        const previewRange = hero.range + mastery.rangeBonus;
 
-      if (buildable) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, previewRange * vp.tileSize, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-        ctx.setLineDash([5, 4]);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.fillStyle = buildable ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.22)';
+        ctx.fillRect(x, y, w, w);
 
-        // Ghost preview of the actual Dota 2 hero sprite on the hovered buildable pad
-        ctx.save();
-        ctx.globalAlpha = 0.62;
-        ctx.translate(cx, cy);
-        paintDotaHero(ctx, {
-          heroId: engine.selectedBuildHero,
-          u: vp.tileSize * 0.39,
-          recoil: 0,
-          level: 1,
-          timeSec,
-          glyphActive: false,
-        });
-        ctx.restore();
+        if (buildable) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, previewRange * vp.tileSize, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+          ctx.setLineDash([5, 4]);
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.save();
+          ctx.globalAlpha = 0.62;
+          ctx.translate(cx, cy);
+          paintDotaHero(ctx, {
+            heroId: engine.selectedBuildHero,
+            u: vp.tileSize * 0.39,
+            recoil: 0,
+            level: 1,
+            timeSec,
+            glyphActive: false,
+          });
+          ctx.restore();
+        }
       }
     }
   }
@@ -235,6 +370,7 @@ export function renderBattlefield(
         hoveredTower.items,
         engine.glyphActiveTimer > 0,
         mastery,
+        engine.buildTowerStatsContext(hoveredTower),
       );
       const hx = vp.offsetX + (hoveredTower.col + 0.5) * vp.tileSize;
       const hy = vp.offsetY + (hoveredTower.row + 0.5) * vp.tileSize;
@@ -248,6 +384,32 @@ export function renderBattlefield(
     }
   }
 
+  // Draw Duo Synergy Links between allied Heroes in range
+  if (engine.towers.length >= 2) {
+    ctx.save();
+    for (const syn of HERO_SYNERGIES) {
+      const [hA, hB] = syn.heroes;
+      const aList = engine.towers.filter((t) => t.heroId === hA);
+      const bList = engine.towers.filter((t) => t.heroId === hB);
+      for (const ta of aList) {
+        for (const tb of bList) {
+          if (Math.hypot(ta.col - tb.col, ta.row - tb.row) <= syn.radius) {
+            ctx.strokeStyle = syn.accentColor;
+            ctx.globalAlpha = 0.38;
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([5, 5]);
+            ctx.lineDashOffset = -timeSec * 14;
+            ctx.beginPath();
+            ctx.moveTo(vp.offsetX + (ta.col + 0.5) * vp.tileSize, vp.offsetY + (ta.row + 0.5) * vp.tileSize);
+            ctx.lineTo(vp.offsetX + (tb.col + 0.5) * vp.tileSize, vp.offsetY + (tb.row + 0.5) * vp.tileSize);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   // Selected Tower Range Circle & Active Target Tether (O(1) lookups)
   if (engine.selectedTowerId !== null) {
     const sel = engine.getTowerById(engine.selectedTowerId);
@@ -258,6 +420,7 @@ export function renderBattlefield(
         sel.items,
         engine.glyphActiveTimer > 0,
         mastery,
+        engine.buildTowerStatsContext(sel),
       );
       const cx = vp.offsetX + (sel.col + 0.5) * vp.tileSize;
       const cy = vp.offsetY + (sel.row + 0.5) * vp.tileSize;
@@ -302,10 +465,19 @@ export function renderBattlefield(
   // Draw Towers
   for (let i = 0; i < engine.towers.length; i++) {
     const tower = engine.towers[i];
+    const towerStats = calculateTowerStats(
+      HERO_BY_ID[tower.heroId],
+      tower.level,
+      tower.items,
+      glyphOn,
+      mastery,
+      engine.buildTowerStatsContext(tower),
+    );
     drawTower(
       ctx,
       vp,
       tower,
+      towerStats,
       tower.id === engine.selectedTowerId,
       glyphOn,
       timeSec,
@@ -313,9 +485,102 @@ export function renderBattlefield(
     );
   }
 
+  // Draw Radiant Vanguard Guardians
+  for (let i = 0; i < engine.guardians.length; i++) {
+    const g = engine.guardians[i];
+    const gx = vp.offsetX + g.x * vp.tileSize;
+    const gy = vp.offsetY + g.y * vp.tileSize;
+    const gr = vp.tileSize * 0.22;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fillStyle = '#0284c7';
+    ctx.fill();
+    ctx.strokeStyle = g.blockingCreepId ? '#fde047' : '#bae6fd';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Shield emblem inside knight
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - gr * 0.52);
+    ctx.lineTo(gx + gr * 0.45, gy - gr * 0.15);
+    ctx.lineTo(gx, gy + gr * 0.55);
+    ctx.lineTo(gx - gr * 0.45, gy - gr * 0.15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Guardian HP bar
+    const hpW = gr * 2.2;
+    const hpRatio = Math.max(0, Math.min(1, g.hp / Math.max(1, g.maxHp)));
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.85)';
+    ctx.fillRect(gx - hpW / 2 - 1, gy - gr - 6, hpW + 2, 4);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(gx - hpW / 2, gy - gr - 5, hpW * hpRatio, 2);
+    ctx.restore();
+  }
+
+  // Draw Collectible Map Runes
+  for (let i = 0; i < engine.mapRunes.length; i++) {
+    const rune = engine.mapRunes[i];
+    const rx = vp.offsetX + rune.x * vp.tileSize;
+    const ry = vp.offsetY + rune.y * vp.tileSize + Math.sin(timeSec * 4 + rune.id) * 2.5;
+    const rr = vp.tileSize * 0.21;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr * 1.35, 0, Math.PI * 2);
+    ctx.strokeStyle = rune.color;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr, 0, Math.PI * 2);
+    ctx.fillStyle = '#090d14';
+    ctx.fill();
+    ctx.strokeStyle = rune.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = rune.color;
+    ctx.font = `800 ${Math.max(7, Math.round(vp.tileSize * 0.14))}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(rune.label.split(' ')[0].toUpperCase().slice(0, 4), rx, ry + 0.5);
+    ctx.restore();
+  }
+
+  // Draw Roshan Drops (Aegis / Cheese / Refresher)
+  for (let i = 0; i < engine.roshanDrops.length; i++) {
+    const drop = engine.roshanDrops[i];
+    const dx = vp.offsetX + drop.x * vp.tileSize;
+    const dy = vp.offsetY + drop.y * vp.tileSize + Math.cos(timeSec * 3.5) * 2;
+    const dr = vp.tileSize * 0.25;
+    ctx.save();
+    ctx.fillStyle = '#181007';
+    ctx.strokeStyle = drop.color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(dx, dy - dr);
+    ctx.lineTo(dx + dr, dy);
+    ctx.lineTo(dx, dy + dr);
+    ctx.lineTo(dx - dr, dy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = `800 ${Math.max(8, Math.round(vp.tileSize * 0.15))}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(drop.type === 'aegis' ? 'AEGIS' : drop.type === 'cheese' ? 'CHZ' : 'REF', dx, dy - dr - 7);
+    ctx.restore();
+  }
+
   // Draw Creeps
   for (let i = 0; i < engine.creeps.length; i++) {
-    drawCreep(ctx, vp, engine.creeps[i], timeSec);
+    drawCreep(ctx, vp, engine.creeps[i], timeSec, engine.colorblindMode);
   }
 
   // Draw Dota 2 Melee Cleaves, Katana Slashes, Phantom Strikes & Totem Slams
@@ -470,13 +735,11 @@ export function renderBattlefield(
 function drawSpawnGate(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
-  stage: StageDef,
-  reverseTrack: boolean,
+  lanes: GridCoord[][],
   timeSec: number,
 ) {
   const pulse = 0.85 + Math.sin(timeSec * 3) * 0.15;
   const seen = new Set<string>();
-  const lanes = getEffectiveStageLanes(stage, reverseTrack);
 
   for (const lane of lanes) {
     const wp = lane[0];
@@ -508,12 +771,10 @@ function drawSpawnGate(
 function drawAncientShrine(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
-  stage: StageDef,
-  reverseTrack: boolean,
+  lanes: GridCoord[][],
   engine: GameEngine,
   timeSec: number,
 ) {
-  const lanes = getEffectiveStageLanes(stage, reverseTrack);
   const seen = new Set<string>();
   const r = vp.tileSize * 0.36;
 
@@ -548,6 +809,7 @@ function drawTower(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
   tower: Tower,
+  stats: ReturnType<typeof calculateTowerStats>,
   isSelected: boolean,
   glyphActive: boolean,
   timeSec: number,
@@ -563,6 +825,45 @@ function drawTower(
 
   ctx.save();
 
+  // Paragon Cosmic Halo & Orbiting Stars
+  if (tower.isParagon) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(timeSec * 1.1);
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([7, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 1.24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let k = 0; k < 3; k++) {
+      const a = (k * Math.PI * 2) / 3;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * radius * 1.24, Math.sin(a) * radius * 1.24, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Ultimate Ready or Active Aura
+  if (tower.ultActiveTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * (1.16 + Math.sin(timeSec * 10) * 0.04), 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+  } else if (tower.ultCooldown <= 0 && tower.disabledTimer <= 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.07, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.42)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
+
   // Selection halo ring + attack readiness progress arc
   if (isSelected) {
     ctx.beginPath();
@@ -573,7 +874,6 @@ function drawTower(
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
-    const stats = calculateTowerStats(hero, tower.level, tower.items, glyphActive);
     const atkPeriod = 1 / Math.max(0.1, stats.attackRate);
     const readyRatio = Math.max(0, Math.min(1, 1 - tower.cooldown / atkPeriod));
     ctx.beginPath();
@@ -723,7 +1023,7 @@ function drawTower(
 function drawRouteChevrons(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
-  stage: StageDef,
+  lanes: GridCoord[][],
   reverseTrack: boolean,
   timeSec: number,
 ) {
@@ -734,7 +1034,6 @@ function drawRouteChevrons(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const lanes = getEffectiveStageLanes(stage, reverseTrack);
   for (const lane of lanes) {
     for (let i = 0; i < lane.length - 1; i++) {
       const a = lane[i];
@@ -980,7 +1279,13 @@ function drawProjectile(
   ctx.restore();
 }
 
-function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Creep, timeSec: number) {
+function drawCreep(
+  ctx: CanvasRenderingContext2D,
+  vp: BoardViewport,
+  creep: Creep,
+  timeSec: number,
+  colorblindMode = false,
+) {
   const cx = vp.offsetX + creep.x * vp.tileSize;
   const bob = creep.dead || creep.stunTimer > 0 ? 0 : Math.sin(creep.walkPhase) * (vp.tileSize * 0.025);
   const cy = vp.offsetY + creep.y * vp.tileSize + bob;
@@ -992,6 +1297,24 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
     ctx.globalAlpha = Math.max(0, creep.koTimer / 0.3);
   } else if (creep.phaseTimer > 0) {
     ctx.globalAlpha = 0.62;
+  }
+
+  // Enraged Dire Wave crimson jagged ring
+  if (creep.isEnraged && !creep.dead) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.38, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Venomous Poison DoT toxic aura
+  if ((creep.poisonTimer ?? 0) > 0 && !creep.dead) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.24, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.78)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
   }
 
   // Roshan slam telegraph ring
@@ -1056,7 +1379,11 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
   if (!creep.dead) {
     ctx.beginPath();
     ctx.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
-    if (creep.hexTimer > 0) {
+    if (creep.isNeutral) {
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.82)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    } else if (creep.hexTimer > 0) {
       ctx.strokeStyle = 'rgba(216, 180, 254, 0.92)';
       ctx.lineWidth = 2.2;
       ctx.stroke();
@@ -1245,6 +1572,23 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(Math.round(effectiveArmor)), shieldX, shieldY + 0.5);
+    }
+
+    // Colorblind shape indicator tag above special creeps
+    if (colorblindMode && creep.type !== 'melee') {
+      const tag =
+        creep.type === 'wolf'
+          ? '▲'
+          : creep.type === 'siege'
+            ? '■'
+            : creep.type === 'acolyte'
+              ? '+'
+              : '★';
+      ctx.font = '700 8px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(tag, bx + barW + 7, by + barH * 0.5);
     }
   }
 

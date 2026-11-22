@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Map as MapIcon, Music, Settings, Shield, Swords, Volume2, VolumeX, Waves, X } from 'lucide-react';
+import { Eye, Map as MapIcon, Music, Settings, Shield, Swords, Volume2, VolumeX, Waves, X } from 'lucide-react';
 import {
   DIFFICULTY_BY_ID,
   DIFFICULTY_LIST,
@@ -10,6 +10,7 @@ import {
   STAGES_BY_TIER,
 } from '../game/data';
 import { MUSIC_TRACK_OPTIONS, resolveMusicTrack } from '../game/music';
+import { CUSTOM_STAGE_LIST, getAllAvailableStages } from '../game/stages';
 import type {
   AudioSettings,
   DifficultyLevel,
@@ -21,11 +22,14 @@ import type {
 } from '../game/types';
 import { StageMiniMap } from './StageMiniMap';
 
-const SETTINGS_STAGE_TIERS: StageDifficultyTier[] = [
+type SettingsStageFilter = StageDifficultyTier | 'Custom';
+
+const SETTINGS_STAGE_TIERS: SettingsStageFilter[] = [
   'Beginner',
   'Intermediate',
   'Advanced',
   'Expert',
+  'Custom',
 ];
 
 interface SettingsModalProps {
@@ -38,6 +42,8 @@ interface SettingsModalProps {
   stageId: StageId;
   muted: boolean;
   showDamageNumbers: boolean;
+  reducedMotion: boolean;
+  colorblindMode: boolean;
   audioSettings: AudioSettings;
   onChangeDifficulty: (difficulty: DifficultyLevel) => void;
   onSelectGameMode: (modeId: GameModeId) => void;
@@ -45,6 +51,8 @@ interface SettingsModalProps {
   onUpdateAudioSettings: (patch: Partial<AudioSettings>) => void;
   onToggleMute: () => void;
   onToggleDamageNumbers: () => void;
+  onToggleReducedMotion: () => void;
+  onToggleColorblindMode: () => void;
   onClose: () => void;
 }
 
@@ -58,6 +66,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
   stageId,
   muted,
   showDamageNumbers,
+  reducedMotion,
+  colorblindMode,
   audioSettings,
   onChangeDifficulty,
   onSelectGameMode,
@@ -65,16 +75,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
   onUpdateAudioSettings,
   onToggleMute,
   onToggleDamageNumbers,
+  onToggleReducedMotion,
+  onToggleColorblindMode,
   onClose,
 }) => {
   const activeStage = STAGE_BY_ID[stageId] ?? STAGE_LIST[0];
-  const [stageTierFilter, setStageTierFilter] = useState<StageDifficultyTier>(
-    activeStage.difficultyLabel,
+  const [stageTierFilter, setStageTierFilter] = useState<SettingsStageFilter>(
+    activeStage.isCustom ? 'Custom' : activeStage.difficultyLabel,
   );
 
   useEffect(() => {
     if (open) {
-      setStageTierFilter((STAGE_BY_ID[stageId] ?? STAGE_LIST[0]).difficultyLabel);
+      const st = STAGE_BY_ID[stageId] ?? STAGE_LIST[0];
+      setStageTierFilter(st.isCustom ? 'Custom' : st.difficultyLabel);
     }
   }, [open, stageId]);
 
@@ -89,7 +102,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
   const activeDifficulty = DIFFICULTY_BY_ID[difficulty];
   const volumePct = Math.round(audioSettings.musicVolume * 100);
   const isGameplayActive = phase === 'playing' || phase === 'paused';
-  const filteredStages = STAGES_BY_TIER[stageTierFilter];
+  const totalAvailableMaps = getAllAvailableStages().length;
+  const filteredStages =
+    stageTierFilter === 'Custom' ? CUSTOM_STAGE_LIST : STAGES_BY_TIER[stageTierFilter];
 
   const handleSelectTrack = (trackId: MusicTrackId) => {
     onUpdateAudioSettings({ musicTrack: trackId });
@@ -162,22 +177,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
                 </div>
                 <div>
                   <div className="text-sm font-bold text-slate-100">
-                    Stage Battlefield ({STAGE_LIST.length} Maps)
+                    Stage Battlefield ({totalAvailableMaps} Maps)
                   </div>
                   <p className="text-xs text-slate-400">
                     {isGameplayActive
                       ? 'Switching maps starts a fresh battle on that stage'
-                      : '25 maps per difficulty tier'}
+                      : '25 maps per difficulty tier + Workshop Custom maps'}
                   </p>
                 </div>
               </div>
               <span className="font-mono-num text-[11px] font-bold text-amber-300 whitespace-nowrap">
-                Stage {activeStage.stageNumber}/100
+                {activeStage.isCustom ? 'Custom' : `Stage ${activeStage.stageNumber}/${STAGE_LIST.length}`}
               </span>
             </div>
 
             <div
-              className="mt-3 grid grid-cols-4 gap-1 rounded-lg border border-slate-800 bg-[#070a11] p-1"
+              className="mt-3 grid grid-cols-5 gap-1 rounded-lg border border-slate-800 bg-[#070a11] p-1"
               role="tablist"
               aria-label="Filter stage battlefield tier"
             >
@@ -190,7 +205,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setStageTierFilter(tier)}
-                    className={`rounded-md px-1.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-1 py-1.5 text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-amber-500 text-slate-950'
                         : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
@@ -202,43 +217,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
               })}
             </div>
 
-            <div
-              className="mt-2.5 grid max-h-52 grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto pr-1"
-              role="radiogroup"
-              aria-label="Settings stage battlefield"
-            >
-              {filteredStages.map((stage) => {
-                const selected = stage.id === stageId;
-                return (
-                  <button
-                    key={stage.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => onSelectStage(stage.id)}
-                    className={`flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer ${
-                      selected
-                        ? 'border-amber-400/75 bg-amber-500/12'
-                        : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
-                    }`}
-                  >
-                    <StageMiniMap stage={stage} className="w-14 h-9 shrink-0" />
-                    <div className="min-w-0">
-                      <div
-                        className={`truncate text-xs font-bold ${
-                          selected ? 'text-amber-200' : 'text-slate-100'
-                        }`}
-                      >
-                        {stage.stageNumber}. {stage.name}
+            {filteredStages.length === 0 ? (
+              <p className="mt-2.5 rounded-lg border border-slate-800 bg-slate-900/50 p-3 text-center text-xs text-slate-400">
+                No custom maps saved yet. Open the Map Workshop on the Title Screen to forge one!
+              </p>
+            ) : (
+              <div
+                className="mt-2.5 grid max-h-52 grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto pr-1"
+                role="radiogroup"
+                aria-label="Settings stage battlefield"
+              >
+                {filteredStages.map((stage) => {
+                  const selected = stage.id === stageId;
+                  return (
+                    <button
+                      key={stage.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => onSelectStage(stage.id)}
+                      className={`flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                        selected
+                          ? 'border-amber-400/75 bg-amber-500/12'
+                          : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                      }`}
+                    >
+                      <StageMiniMap stage={stage} className="w-14 h-9 shrink-0" />
+                      <div className="min-w-0">
+                        <div
+                          className={`truncate text-xs font-bold ${
+                            selected ? 'text-amber-200' : 'text-slate-100'
+                          }`}
+                        >
+                          {stage.isCustom ? stage.name : `${stage.stageNumber}. ${stage.name}`}
+                        </div>
+                        <div className="truncate text-[10px] text-slate-400">
+                          {stage.inspiredBy}
+                        </div>
                       </div>
-                      <div className="truncate text-[10px] text-slate-400">
-                        {stage.inspiredBy}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Game Mode Selection */}
@@ -566,6 +587,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
                 <span
                   className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
                     showDamageNumbers
+                      ? 'translate-x-7 bg-emerald-400'
+                      : 'translate-x-1 bg-slate-400'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Reduced Motion Toggle */}
+            <div className="flex items-center justify-between gap-4 border-t border-slate-800/80 pt-3">
+              <div>
+                <div className="text-sm font-bold text-slate-100">
+                  Reduced Motion
+                </div>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Disable camera shake and intense screen trauma flashes
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                data-testid="toggle-reduced-motion"
+                aria-checked={reducedMotion}
+                aria-label="Toggle reduced motion"
+                onClick={onToggleReducedMotion}
+                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                  reducedMotion
+                    ? 'border-emerald-400/60 bg-emerald-500/25'
+                    : 'border-slate-700 bg-slate-800'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                    reducedMotion
+                      ? 'translate-x-7 bg-emerald-400'
+                      : 'translate-x-1 bg-slate-400'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Colorblind Mode Toggle */}
+            <div className="flex items-center justify-between gap-4 border-t border-slate-800/80 pt-3">
+              <div className="flex items-start gap-2.5">
+                <Eye className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-bold text-slate-100">
+                    Colorblind Shape Badges
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Show distinct geometric tags (▲ ■ + ★) beside special creeps &amp; Roshan
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                data-testid="toggle-colorblind-mode"
+                aria-checked={colorblindMode}
+                aria-label="Toggle colorblind shape badges"
+                onClick={onToggleColorblindMode}
+                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                  colorblindMode
+                    ? 'border-emerald-400/60 bg-emerald-500/25'
+                    : 'border-slate-700 bg-slate-800'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                    colorblindMode
                       ? 'translate-x-7 bg-emerald-400'
                       : 'translate-x-1 bg-slate-400'
                   }`}

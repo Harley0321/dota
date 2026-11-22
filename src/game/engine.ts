@@ -8,6 +8,10 @@ import {
   type UnlockedAchievementMap,
 } from './achievements';
 import {
+  BARRICADE_COST,
+  CARAVAN_COST,
+  CARAVAN_INCOME_PER_STACK,
+  CHALLENGE_MUTATOR_BY_ID,
   createDefaultMasteryRanks,
   CREEP_BASE_STATS,
   DEFAULT_STAGE_ID,
@@ -26,6 +30,9 @@ import {
   ITEM_BY_ID,
   ITEM_RECIPES,
   MASTERY_NODE_BY_ID,
+  MAX_CARAVAN_STACKS,
+  MERCENARY_SEND_COOLDOWN,
+  PARAGON_COST,
   PERK_BY_ID,
   RUNE_META,
   SPELL_BY_ID,
@@ -35,16 +42,21 @@ import {
   VANGUARD_COOLDOWN,
   VANGUARD_COST,
 } from './data';
+import { CUSTOM_STAGE_LIST } from './stages';
 import {
   applyHeroXpGain,
   calculateDamageAfterArmor,
   calculateInterestGold,
   calculateTowerStats,
   canAfford,
+  canAscendToParagon,
+  canPlaceMazeBlocker,
   checkOutcome,
   computeEarnedStars,
   computeHeroSynergies,
   computeMasteryBonuses,
+  computeMazeLanes,
+  computeMutatorShardBonus,
   createCreepInstance,
   createInitialGoldByWave,
   createWavePlan,
@@ -52,6 +64,7 @@ import {
   getEffectiveStageLanes,
   getItemSellValue,
   getNeutralCampSpots,
+  getParagonSacrificeIds,
   getSellValue,
   getUpgradeCost,
   isNightWave,
@@ -65,6 +78,7 @@ import {
 } from './rules';
 import type {
   AudioSettings,
+  ChallengeMutatorId,
   ComputedTowerStats,
   Creep,
   CreepType,
@@ -73,6 +87,7 @@ import type {
   GameModeDef,
   GameModeId,
   GamePhase,
+  GridCoord,
   HeroDef,
   HeroId,
   HeroLevelUpNotice,
@@ -84,6 +99,7 @@ import type {
   MasteryId,
   MasteryRanks,
   MeleeSlash,
+  MercenarySendId,
   MusicTrackId,
   MythicItemId,
   NeutralCampSpot,
@@ -124,6 +140,7 @@ interface StrikeCombatMeta {
   chainDamage: number;
   trueSight?: boolean;
   shieldMultiplier?: number;
+  poisonDps?: number;
   color: string;
 }
 
@@ -146,7 +163,16 @@ const FAVORITE_STAGES_KEY = 'dota_defense_td_favorite_stages';
 const SAVED_RUN_KEY = 'dota_defense_td_saved_run';
 const REDUCED_MOTION_KEY = 'dota_defense_td_reduced_motion';
 const COLORBLIND_KEY = 'dota_defense_td_colorblind';
+const MUTATORS_KEY = 'dota_defense_td_mutators';
 const VALID_DIFFICULTIES = new Set<DifficultyLevel>(['easy', 'normal', 'hard']);
+const VALID_MUTATORS = new Set<ChallengeMutatorId>([
+  'half_gold',
+  'double_boss_hp',
+  'eternal_night',
+  'swift_dire',
+  'fragile_ancient',
+  'open_mazing',
+]);
 const VALID_MODES = new Set<GameModeId>([
   'standard',
   'reverse',
@@ -209,9 +235,12 @@ interface PersistedRunPayload {
   endlessMode: boolean;
   towers: Tower[];
   choppedTrees: string[];
+  mazeBarricades?: GridCoord[];
+  mutators?: ChallengeMutatorId[];
   activePerks: PerkId[];
   aegisCharges: number;
   enrageNextWave: boolean;
+  caravanCount?: number;
   goldByWave: WaveGoldEntry[];
   score: number;
   kills: number;
@@ -296,6 +325,11 @@ export class GameEngine {
   public reducedMotion = false;
   public colorblindMode = false;
   public savedRunSummary: SavedRunSummary | null = null;
+  public mazeBarricades: GridCoord[] = [];
+  public placingBarricadeMode = false;
+  public activeMutators: ChallengeMutatorId[] = [];
+  public caravanCount = 0;
+  public mercenarySendCooldown = 0;
 
   public hitstopTimer = 0;
   public trauma = 0;
@@ -309,7 +343,10 @@ export class GameEngine {
 
   private activeStage: StageDef = STAGE_BY_ID[DEFAULT_STAGE_ID];
   private effectiveGridCache: TileKind[][] | null = null;
+  private effectiveLanesCache: GridCoord[][] | null = null;
   private towerSynergies = new Map<number, HeroSynergyDef[]>();
+  private blockedCreepIds = new Set<number>();
+  private roshanDropToggle = false;
   private pendingSpawns: PendingSpawn[] = [];
   private pendingSpawnCursor = 0;
   private spawnTimer = 0;
@@ -456,6 +493,17 @@ export class GameEngine {
       this.reducedMotion = window.localStorage.getItem(REDUCED_MOTION_KEY) === '1';
       this.colorblindMode = window.localStorage.getItem(COLORBLIND_KEY) === '1';
       try {
+        const rawMutators = window.localStorage.getItem(MUTATORS_KEY);
+        if (rawMutators) {
+          const parsed = JSON.parse(rawMutators) as ChallengeMutatorId[];
+          if (Array.isArray(parsed)) {
+            this.activeMutators = parsed.filter((m) => VALID_MUTATORS.has(m));
+          }
+        }
+      } catch {
+        // ignore storage parse errors
+      }
+      try {
         const rawRun = window.localStorage.getItem(SAVED_RUN_KEY);
         if (rawRun) {
           const parsed = JSON.parse(rawRun) as PersistedRunPayload;
@@ -468,6 +516,128 @@ export class GameEngine {
       }
     }
     this.initNeutralCampsForStage();
+  }
+
+  private initNeutralCampsForStage() {
+    const spots = getNeutralCampSpots(this.activeStage.grid);
+    this.neutralCamps = spots.map((spot) => ({
+      col: spot.col,
+      row: spot.row,
+      cooldown: 0,
+      active: false,
+    }));
+  }
+
+  public invalidateBoardCaches() {
+    this.effectiveGridCache = null;
+    this.effectiveLanesCache = null;
+  }
+
+  public getEffectiveGrid(): TileKind[][] {
+    if (this.effectiveGridCache) return this.effectiveGridCache;
+    const base = this.activeStage.grid;
+    if (this.choppedTrees.size === 0) {
+      this.effectiveGridCache = base;
+      return base;
+    }
+    const cloned = base.map((row) => [...row]);
+    for (const key of this.choppedTrees) {
+      const [cStr, rStr] = key.split(',');
+      const c = Number(cStr);
+      const r = Number(rStr);
+      if (cloned[r]?.[c] === 'forest') {
+        cloned[r][c] = 'pad';
+      }
+    }
+    this.effectiveGridCache = cloned;
+    return cloned;
+  }
+
+  public isOpenMazing(): boolean {
+    return this.activeMutators.includes('open_mazing');
+  }
+
+  public isMazingActive(): boolean {
+    return this.isOpenMazing() || this.mazeBarricades.length > 0;
+  }
+
+  private getBlockedKeysSet(includeTowers = this.isOpenMazing()): Set<string> {
+    const blocked = new Set<string>();
+    for (const b of this.mazeBarricades) {
+      blocked.add(`${b.col},${b.row}`);
+    }
+    if (includeTowers) {
+      for (const t of this.towers) {
+        blocked.add(`${t.col},${t.row}`);
+      }
+    }
+    return blocked;
+  }
+
+  public getEffectiveLanes(): GridCoord[][] {
+    if (this.effectiveLanesCache) return this.effectiveLanesCache;
+    const reverseTrack = this.getMode().reverseTrack;
+    const allowPads = this.isOpenMazing();
+    const blocked = this.getBlockedKeysSet(allowPads);
+    if (blocked.size === 0 && !allowPads) {
+      this.effectiveLanesCache = getEffectiveStageLanes(this.activeStage, reverseTrack);
+      return this.effectiveLanesCache;
+    }
+    const mazeLanes = computeMazeLanes(this.activeStage, blocked, reverseTrack, allowPads);
+    this.effectiveLanesCache = mazeLanes ?? getEffectiveStageLanes(this.activeStage, reverseTrack);
+    return this.effectiveLanesCache;
+  }
+
+  public isNightActive(): boolean {
+    return this.activeMutators.includes('eternal_night') || isNightWave(this.wave);
+  }
+
+  public refreshSynergies() {
+    this.towerSynergies = computeHeroSynergies(this.towers);
+    for (const t of this.towers) {
+      t.activeSynergies = (this.towerSynergies.get(t.id) ?? []).map((s) => s.id);
+    }
+  }
+
+  public getTowerSynergies(towerId: number): HeroSynergyDef[] {
+    return this.towerSynergies.get(towerId) ?? [];
+  }
+
+  public buildTowerStatsContext(tower: Tower): TowerStatsContext {
+    return {
+      talentLv2: tower.talentLv2,
+      talentLv3: tower.talentLv3,
+      synergies: this.towerSynergies.get(tower.id),
+      perks: this.activePerks,
+      doubleDamageActive: this.activeRuneBuffs.doubleDamage > 0,
+      hasteRuneActive: this.activeRuneBuffs.haste > 0,
+      arcaneRuneActive: this.activeRuneBuffs.arcane > 0,
+      isNightTime: this.isNightActive(),
+      godStrengthActive: tower.heroId === 'storm_knight' && tower.ultActiveTimer > 0,
+      isParagon: Boolean(tower.isParagon),
+    };
+  }
+
+  private repathActiveCreeps() {
+    const lanes = this.getEffectiveLanes();
+    for (const c of this.creeps) {
+      if (c.dead || c.reachedEnd) continue;
+      if (c.routeIdx >= lanes.length) c.routeIdx = 0;
+      const lane = lanes[c.routeIdx] ?? lanes[0];
+      let bestWpIdx = Math.min(lane.length - 1, Math.max(1, c.waypointIdx));
+      let bestDistSq = Infinity;
+      for (let k = 1; k < lane.length; k++) {
+        const wp = lane[k];
+        const dx = wp.col + 0.5 - c.x;
+        const dy = wp.row + 0.5 - c.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestWpIdx = k;
+        }
+      }
+      c.waypointIdx = bestWpIdx;
+    }
   }
 
   public getStage(): StageDef {
@@ -615,8 +785,17 @@ export class GameEngine {
   public resetMatch(startImmediately: boolean) {
     const mode = this.getMode();
     const mastery = this.getMasteryBonuses();
-    this.gold = mode.startingGold + mastery.startingGoldBonus;
-    this.maxAncientHp = mode.startingAncientHp + mastery.startingHpBonus;
+    let startingGold = mode.startingGold + mastery.startingGoldBonus;
+    if (this.activeMutators.includes('half_gold')) {
+      startingGold = Math.max(120, Math.round(startingGold * 0.7));
+    }
+    this.gold = startingGold;
+
+    let maxHp = mode.startingAncientHp + mastery.startingHpBonus;
+    if (this.activeMutators.includes('fragile_ancient')) {
+      maxHp = Math.min(5, maxHp);
+    }
+    this.maxAncientHp = maxHp;
     this.ancientHp = this.maxAncientHp;
     this.earnedStars = 0;
     this.wave = 0;
@@ -634,8 +813,18 @@ export class GameEngine {
     this.selectedBuildHero = 'storm_knight';
     this.selectedTowerId = null;
     this.targetingSpell = null;
+    this.relocatingTowerId = null;
+    this.choppingTreeMode = false;
+    this.summoningVanguardMode = false;
+    this.placingBarricadeMode = false;
+    this.transferringItemSlot = null;
     this.spellCooldowns = { laguna: 0, frost_nova: 0, glyph: 0, voodoo_hex: 0 };
     this.glyphActiveTimer = 0;
+    this.vanguardCooldown = 0;
+    this.mercenarySendCooldown = 0;
+    this.caravanCount = 0;
+    this.runeSpawnTimer = 14;
+    this.activeRuneBuffs = { doubleDamage: 0, haste: 0, arcane: 0 };
     this.towers = [];
     this.creeps = [];
     this.projectiles = [];
@@ -643,6 +832,16 @@ export class GameEngine {
     this.shockwaves = [];
     this.meleeSlashes = [];
     this.floatingTexts = [];
+    this.activePerks = [];
+    this.pendingPerkChoices = null;
+    this.mapRunes = [];
+    this.roshanDrops = [];
+    this.guardians = [];
+    this.choppedTrees.clear();
+    this.mazeBarricades = [];
+    this.aegisCharges = 0;
+    this.enrageNextWave = false;
+    this.sandboxMode = false;
     this.pendingSpawns = [];
     this.pendingSpawnCursor = 0;
     this.spawnTimer = 0;
@@ -656,6 +855,7 @@ export class GameEngine {
     this.tacticalPings = [];
     this.creepById.clear();
     this.towerById.clear();
+    this.blockedCreepIds.clear();
     this.livingCreepsBuffer.length = 0;
     this.livingCreepCount = 0;
     this.bossHpDigest = 0;
@@ -664,9 +864,16 @@ export class GameEngine {
     this.chainHitIds.clear();
     this.goldByWave = createInitialGoldByWave(mode.totalWaves);
     for (let i = 0; i < this.particles.length; i++) this.particles[i].active = false;
+    this.initNeutralCampsForStage();
+    this.invalidateBoardCaches();
+    this.refreshSynergies();
     this.phase = startImmediately ? 'playing' : 'title';
-    if (startImmediately && mode.id !== 'standard') {
-      this.setStatus(`${mode.name} · ${mode.rulesHint}`, 3.0);
+    if (startImmediately) {
+      if (this.activeMutators.includes('open_mazing')) {
+        this.setStatus('Open Mazing Active · Sculpt winding paths with Heroes & Barricades!', 3.2);
+      } else if (mode.id !== 'standard') {
+        this.setStatus(`${mode.name} · ${mode.rulesHint}`, 3.0);
+      }
     }
   }
 
@@ -992,15 +1199,86 @@ export class GameEngine {
     }
   }
 
+  public cancelActiveModes() {
+    this.targetingSpell = null;
+    this.relocatingTowerId = null;
+    this.choppingTreeMode = false;
+    this.summoningVanguardMode = false;
+    this.placingBarricadeMode = false;
+    this.transferringItemSlot = null;
+  }
+
+  public hasPendingInteractiveMode(): boolean {
+    return Boolean(
+      this.targetingSpell ||
+        this.relocatingTowerId !== null ||
+        this.choppingTreeMode ||
+        this.summoningVanguardMode ||
+        this.placingBarricadeMode ||
+        this.transferringItemSlot !== null,
+    );
+  }
+
   public handleTileClick(col: number, row: number, exactX: number, exactY: number) {
     if (this.phase !== 'playing') return;
 
+    // Priority 1: Pick up clicked Map Rune or Roshan Drop
+    if (!this.targetingSpell) {
+      if (this.tryCollectRuneAt(exactX, exactY)) return;
+      if (this.tryCollectRoshanDropAt(exactX, exactY)) return;
+    }
+
+    // Priority 2: Targeted Spell
     if (this.targetingSpell) {
       this.castTargetedSpellAt(exactX, exactY);
       return;
     }
 
+    // Priority 3: Chop Forest Tree Mode
+    if (this.choppingTreeMode) {
+      this.tryChopTreeAt(col, row);
+      return;
+    }
+
+    // Priority 4: Summon Radiant Vanguard Guardian Mode
+    if (this.summoningVanguardMode) {
+      this.trySummonVanguardAt(exactX, exactY, col, row);
+      return;
+    }
+
+    // Priority 5: Place / Remove Mazing Barricade
+    if (this.placingBarricadeMode) {
+      this.tryToggleBarricadeAt(col, row);
+      return;
+    }
+
+    // Priority 6: Relocate Hero
+    if (this.relocatingTowerId !== null) {
+      this.tryRelocateTowerTo(this.relocatingTowerId, col, row);
+      return;
+    }
+
+    // Priority 7: Click Neutral Camp when ready
+    const readyCamp = this.neutralCamps.find(
+      (c) => c.col === col && c.row === row && !c.active && c.cooldown <= 0,
+    );
+    if (readyCamp) {
+      this.pullNeutralCamp(col, row);
+      return;
+    }
+
+    // Priority 8: Item Transfer onto target Hero or Select Existing Hero
     const existing = this.towers.find((t) => t.col === col && t.row === row);
+    if (this.transferringItemSlot !== null) {
+      if (existing && existing.id !== this.transferringItemSlot.towerId) {
+        this.completeItemTransfer(existing.id);
+      } else {
+        this.transferringItemSlot = null;
+        this.setStatus('Item transfer cancelled.');
+      }
+      return;
+    }
+
     if (existing) {
       this.selectTower(existing.id);
       return;
@@ -1100,8 +1378,27 @@ export class GameEngine {
       return false;
     }
     const hero = HERO_BY_ID[heroId];
-    if (!isTileBuildable(this.activeStage.grid, col, row, this.towers)) {
+    const grid = this.getEffectiveGrid();
+    if (!isTileBuildable(grid, col, row, this.towers)) {
       this.setStatus('Select an open stone pad beside the lane.');
+      return false;
+    }
+    if (this.mazeBarricades.some((b) => b.col === col && b.row === row)) {
+      this.setStatus('Tile occupied by an Arcane Barricade.');
+      return false;
+    }
+    if (
+      this.isOpenMazing() &&
+      !canPlaceMazeBlocker(
+        { grid, lanes: this.activeStage.lanes },
+        col,
+        row,
+        this.getBlockedKeysSet(true),
+        mode.reverseTrack,
+        true,
+      )
+    ) {
+      this.setStatus('Cannot deploy here — would completely seal the Dire creep path!');
       return false;
     }
     if (!canAfford(this.gold, hero.cost)) {
@@ -1118,8 +1415,14 @@ export class GameEngine {
       level: 1,
       xp: 0,
       levelUpTimer: 0,
+      talentLv2: null,
+      talentLv3: null,
       items: [],
       cooldown: 0,
+      ultCooldown: 0,
+      ultMaxCooldown: HERO_ULTIMATES[heroId].cooldown,
+      ultActiveTimer: 0,
+      ultAutoCast: false,
       disabledTimer: 0,
       angle: 0,
       recoil: 0,
@@ -1127,10 +1430,17 @@ export class GameEngine {
       activeTargetId: null,
       kills: 0,
       totalDamage: 0,
+      goldInvested: hero.cost,
+      activeSynergies: [],
     };
     this.towers.push(tower);
     this.towerById.set(tower.id, tower);
     this.selectedTowerId = null;
+    this.refreshSynergies();
+    if (this.isOpenMazing()) {
+      this.invalidateBoardCaches();
+      this.repathActiveCreeps();
+    }
     this.emitParticles(col + 0.5, row + 0.5, hero.accentColor, 14, 2.2);
     gameAudio.playPlaceHero();
     if (this.towers.length > this.careerProgress.maxTowersAtOnce) {
@@ -1203,8 +1513,228 @@ export class GameEngine {
       return false;
     }
     this.gold -= cost;
+    tower.goldInvested += cost;
     tower.xp = 0;
     this.triggerTowerLevelUp(tower, (tower.level + 1) as 2 | 3, false);
+    return true;
+  }
+
+  public selectTowerTalent(towerId: number, level: 2 | 3, branch: TalentBranchChoice): boolean {
+    const tower = this.getTowerById(towerId);
+    if (!tower) return false;
+    if (tower.level < level) {
+      this.setStatus(`Hero must reach Level ${level} to choose that Talent.`);
+      return false;
+    }
+    const tree = HERO_TALENT_TREES[tower.heroId];
+    const opt = level === 2 ? tree.lv2[branch] : tree.lv3[branch];
+    if (level === 2) {
+      if (tower.talentLv2 !== null) return false;
+      tower.talentLv2 = branch;
+    } else {
+      if (tower.talentLv3 !== null) return false;
+      tower.talentLv3 = branch;
+    }
+    this.emitParticles(tower.col + 0.5, tower.row + 0.5, '#fbbf24', 14, 2.2);
+    gameAudio.playUpgrade();
+    this.setStatus(`${HERO_BY_ID[tower.heroId].name} learned Lv${level} Talent: ${opt.name}!`);
+    return true;
+  }
+
+  public toggleTowerUltAutoCast(towerId: number): boolean {
+    const tower = this.getTowerById(towerId);
+    if (!tower) return false;
+    tower.ultAutoCast = !tower.ultAutoCast;
+    this.setStatus(
+      `${HERO_BY_ID[tower.heroId].name} Ultimate Auto-Cast ${tower.ultAutoCast ? 'Enabled' : 'Disabled'}.`,
+    );
+    return tower.ultAutoCast;
+  }
+
+  public castTowerUltimate(towerId: number): boolean {
+    if (this.phase !== 'playing') return false;
+    const tower = this.getTowerById(towerId);
+    if (!tower) return false;
+    if (tower.disabledTimer > 0) {
+      this.setStatus(`${HERO_BY_ID[tower.heroId].name} is Silenced!`);
+      return false;
+    }
+    if (tower.ultCooldown > 0) {
+      this.setStatus(`${HERO_ULTIMATES[tower.heroId].name} on cooldown (${tower.ultCooldown.toFixed(1)}s).`);
+      return false;
+    }
+
+    const hero = HERO_BY_ID[tower.heroId];
+    const ult = HERO_ULTIMATES[tower.heroId];
+    const mastery = this.getMasteryBonuses();
+    const stats = calculateTowerStats(
+      hero,
+      tower.level,
+      tower.items,
+      this.glyphActiveTimer > 0,
+      mastery,
+      this.buildTowerStatsContext(tower),
+    );
+    const cdMult = stats.ultCooldownMult * (this.activePerks.includes('arcane_surge') ? 0.78 : 1);
+    const actualCd = Number(Math.max(4, ult.cooldown * cdMult).toFixed(1));
+    tower.ultMaxCooldown = actualCd;
+    tower.ultCooldown = actualCd;
+
+    const tx = tower.col + 0.5;
+    const ty = tower.row + 0.5;
+    const living = this.livingCreepsBuffer.length > 0
+      ? this.livingCreepsBuffer
+      : this.creeps.filter((c) => !c.dead && !c.reachedEnd);
+
+    gameAudio.playSpell('laguna');
+    this.shockwaves.push({
+      x: tx,
+      y: ty,
+      radius: 0.2,
+      maxRadius: Math.max(1.5, stats.range),
+      color: ult.accentColor,
+      life: 0.42,
+      maxLife: 0.42,
+    });
+    this.emitParticles(tx, ty, ult.accentColor, 20, 3.0);
+
+    if (tower.heroId === 'storm_knight') {
+      tower.ultActiveTimer = ult.duration;
+      this.pushFloatingText({
+        x: tx,
+        y: ty - 0.5,
+        vy: -1.0,
+        text: "GOD'S STRENGTH!",
+        color: '#60a5fa',
+        kind: 'status',
+        life: 1.0,
+        maxLife: 1.0,
+        scale: 1.05,
+      });
+    } else if (tower.heroId === 'flame_weaver') {
+      const inRange = living
+        .filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.2)
+        .slice(0, 6);
+      for (const c of inRange) {
+        this.damageCreep(c, Math.round(stats.damage * 2.6), false, tower, {
+          hitSource: 'spell',
+          spellLabel: 'DRAGON',
+          accentColor: '#fb923c',
+        });
+      }
+    } else if (tower.heroId === 'frost_ranger') {
+      const inRange = living
+        .filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.0)
+        .slice(0, 5);
+      for (const c of inRange) {
+        c.slowFactor = Math.min(c.slowFactor, 0.4);
+        c.slowTimer = Math.max(c.slowTimer, 3.2);
+        this.damageCreep(c, Math.round(stats.damage * 2.1), false, tower, {
+          hitSource: 'spell',
+          spellLabel: 'VOLLEY',
+          accentColor: '#67e8f9',
+        });
+      }
+    } else if (tower.heroId === 'earthwarden') {
+      const inRange = living.filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.4);
+      const bonusPerCreep = Math.min(260, inRange.length * 28);
+      for (const c of inRange) {
+        c.stunTimer = Math.max(c.stunTimer, 1.4);
+        this.damageCreep(c, Math.round(stats.damage * 1.9 + bonusPerCreep), false, tower, {
+          hitSource: 'spell',
+          spellLabel: 'ECHO',
+          accentColor: '#fbbf24',
+        });
+      }
+    } else if (tower.heroId === 'juggernaut') {
+      const inRange = living.filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.5);
+      for (let k = 0; k < 5 && inRange.length > 0; k++) {
+        const target = inRange[k % inRange.length];
+        if (!target.dead) {
+          this.damageCreep(target, Math.round(stats.damage * 1.85), true, tower, {
+            hitSource: 'spell',
+            spellLabel: 'OMNI',
+            accentColor: '#fb7185',
+          });
+        }
+      }
+    } else if (tower.heroId === 'crystal_maiden') {
+      const inRange = living.filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.4);
+      for (const c of inRange) {
+        c.slowFactor = Math.min(c.slowFactor, 0.4);
+        c.slowTimer = Math.max(c.slowTimer, 4.0);
+        this.damageCreep(c, Math.round(stats.damage * 2.5), false, tower, {
+          hitSource: 'spell',
+          spellLabel: 'BLIZZARD',
+          accentColor: '#38bdf8',
+        });
+      }
+    } else if (tower.heroId === 'sniper') {
+      const strongest = [...living].sort((a, b) => b.hp - a.hp)[0];
+      if (strongest) {
+        strongest.stunTimer = Math.max(strongest.stunTimer, 1.0);
+        this.visualArcs.push({
+          points: [{ x: tx, y: ty }, { x: strongest.x, y: strongest.y }],
+          color: '#fde047',
+          life: 0.25,
+          maxLife: 0.25,
+          width: 3,
+        });
+        this.damageCreep(strongest, Math.round(stats.damage * 3.4), true, tower, {
+          hitSource: 'spell',
+          spellLabel: 'ASSASSINATE',
+          accentColor: '#fde047',
+        });
+      }
+    } else if (tower.heroId === 'zeus') {
+      for (const c of living) {
+        this.visualArcs.push({
+          points: [{ x: c.x, y: Math.max(0, c.y - 2.6) }, { x: c.x, y: c.y }],
+          color: '#7dd3fc',
+          life: 0.24,
+          maxLife: 0.24,
+          width: 3,
+        });
+        this.damageCreep(c, Math.round(stats.damage * 2.3), false, tower, {
+          hitSource: 'spell',
+          spellLabel: 'WRATH',
+          accentColor: '#7dd3fc',
+        });
+      }
+    } else if (tower.heroId === 'phantom_assassin') {
+      const best =
+        selectTowerTarget(tx, ty, stats.range + 1.5, tower.targetPriority, living) ??
+        living[0];
+      if (best) {
+        for (let k = 0; k < 3 && !best.dead; k++) {
+          this.damageCreep(best, Math.round(stats.damage * 2.2), true, tower, {
+            hitSource: 'spell',
+            spellLabel: 'FLURRY',
+            accentColor: '#2dd4bf',
+          });
+        }
+      }
+    } else if (tower.heroId === 'invoker') {
+      const top3 = [...living].sort((a, b) => b.hp - a.hp).slice(0, 3);
+      for (const c of top3) {
+        this.shockwaves.push({
+          x: c.x,
+          y: c.y,
+          radius: 0.15,
+          maxRadius: 1.25,
+          color: '#c084fc',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        this.damageCreep(c, Math.round(stats.damage * 2.8), false, tower, {
+          hitSource: 'spell',
+          spellLabel: 'CATACLYSM',
+          accentColor: '#c084fc',
+        });
+      }
+    }
+
+    this.setStatus(`${hero.name} unleashed ${ult.name}!`, 2.0);
     return true;
   }
 
@@ -1221,6 +1751,7 @@ export class GameEngine {
       return false;
     }
     this.gold -= item.cost;
+    tower.goldInvested += item.cost;
     tower.items.push(itemId);
     this.emitParticles(tower.col + 0.5, tower.row + 0.5, item.accentColor, 14, 2.2);
     gameAudio.playUpgrade();
@@ -1230,6 +1761,774 @@ export class GameEngine {
       this.evaluateAndPersistAchievements(true);
     }
     return true;
+  }
+
+  public craftMythicItemOnSelectedTower(recipeIndex = 0): boolean {
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower) return false;
+    const available = getAvailableItemRecipes(tower.items);
+    const recipe = available[recipeIndex] ?? available[0];
+    if (!recipe) {
+      this.setStatus('Equip both matching Mythic recipe items first.');
+      return false;
+    }
+    if (!canAfford(this.gold, recipe.combineCost)) {
+      this.setStatus(`Need ${recipe.combineCost}g to forge ${ITEM_BY_ID[recipe.resultId].name}.`);
+      return false;
+    }
+    this.gold -= recipe.combineCost;
+    tower.goldInvested += recipe.combineCost;
+    const mythic = ITEM_BY_ID[recipe.resultId];
+    const remaining: ItemId[] = [];
+    const consumed = new Set<ItemId>(recipe.ingredients);
+    for (const id of tower.items) {
+      if (consumed.has(id)) {
+        consumed.delete(id);
+      } else {
+        remaining.push(id);
+      }
+    }
+    remaining.push(recipe.resultId);
+    tower.items = remaining;
+    this.emitParticles(tower.col + 0.5, tower.row + 0.5, mythic.accentColor, 22, 3.0);
+    this.shockwaves.push({
+      x: tower.col + 0.5,
+      y: tower.row + 0.5,
+      radius: 0.2,
+      maxRadius: 1.3,
+      color: mythic.accentColor,
+      life: 0.45,
+      maxLife: 0.45,
+    });
+    gameAudio.playLevelUp(3);
+    this.setStatus(`Mythic Forged: ${mythic.name} on ${HERO_BY_ID[tower.heroId].name}!`, 2.6);
+    return true;
+  }
+
+  public sellSelectedTowerItem(slotIdx: number): boolean {
+    const mode = this.getMode();
+    if (!mode.allowSelling) {
+      this.setStatus(`Selling items is locked in ${mode.name}.`);
+      return false;
+    }
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower || slotIdx < 0 || slotIdx >= tower.items.length) return false;
+    const itemId = tower.items[slotIdx];
+    const refund = getItemSellValue(itemId);
+    tower.items.splice(slotIdx, 1);
+    this.gold += refund;
+    gameAudio.playGold();
+    this.setStatus(`Sold ${ITEM_BY_ID[itemId].name} (+${refund}g).`);
+    return true;
+  }
+
+  public beginTransferItem(towerId: number, slotIdx: number): boolean {
+    const tower = this.getTowerById(towerId);
+    if (!tower || slotIdx < 0 || slotIdx >= tower.items.length) return false;
+    this.cancelActiveModes();
+    this.transferringItemSlot = { towerId, slotIdx };
+    this.setStatus('Click another Hero on the battlefield to transfer this item.');
+    return true;
+  }
+
+  private completeItemTransfer(targetTowerId: number): boolean {
+    if (!this.transferringItemSlot) return false;
+    const { towerId, slotIdx } = this.transferringItemSlot;
+    this.transferringItemSlot = null;
+    const src = this.getTowerById(towerId);
+    const dst = this.getTowerById(targetTowerId);
+    if (!src || !dst || src.id === dst.id) return false;
+    const itemId = src.items[slotIdx];
+    if (!itemId) return false;
+    if (dst.items.length >= 2) {
+      this.setStatus(`${HERO_BY_ID[dst.heroId].name} inventory is full (2/2).`);
+      return false;
+    }
+    src.items.splice(slotIdx, 1);
+    dst.items.push(itemId);
+    this.selectedTowerId = dst.id;
+    gameAudio.playUpgrade();
+    this.setStatus(
+      `Transferred ${ITEM_BY_ID[itemId].name} to ${HERO_BY_ID[dst.heroId].name}!`,
+    );
+    return true;
+  }
+
+  public beginRelocateTower(towerId: number): boolean {
+    if (this.phase !== 'playing') return false;
+    const tower = this.getTowerById(towerId);
+    if (!tower) return false;
+    if (!canAfford(this.gold, HERO_RELOCATE_COST)) {
+      this.setStatus(`Need ${HERO_RELOCATE_COST}g to relocate hero.`);
+      return false;
+    }
+    this.cancelActiveModes();
+    this.relocatingTowerId = towerId;
+    this.setStatus(`Click any open stone pad to relocate ${HERO_BY_ID[tower.heroId].name} (${HERO_RELOCATE_COST}g).`);
+    return true;
+  }
+
+  private tryRelocateTowerTo(towerId: number, col: number, row: number): boolean {
+    const tower = this.getTowerById(towerId);
+    this.relocatingTowerId = null;
+    if (!tower) return false;
+    const grid = this.getEffectiveGrid();
+    if (!isTileBuildable(grid, col, row, this.towers)) {
+      this.setStatus('Target tile is not an open stone pad.');
+      return false;
+    }
+    if (
+      this.isOpenMazing() &&
+      !canPlaceMazeBlocker(
+        { grid, lanes: this.activeStage.lanes },
+        col,
+        row,
+        this.getBlockedKeysSet(true),
+        this.getMode().reverseTrack,
+        true,
+      )
+    ) {
+      this.setStatus('Cannot relocate there — would seal the creep path!');
+      return false;
+    }
+    if (!canAfford(this.gold, HERO_RELOCATE_COST)) {
+      this.setStatus(`Need ${HERO_RELOCATE_COST}g to relocate.`);
+      return false;
+    }
+    this.gold -= HERO_RELOCATE_COST;
+    tower.col = col;
+    tower.row = row;
+    this.refreshSynergies();
+    if (this.isOpenMazing()) {
+      this.invalidateBoardCaches();
+      this.repathActiveCreeps();
+    }
+    this.emitParticles(col + 0.5, row + 0.5, '#38bdf8', 16, 2.4);
+    gameAudio.playPlaceHero();
+    this.setStatus(`Relocated ${HERO_BY_ID[tower.heroId].name}!`);
+    return true;
+  }
+
+  public ascendSelectedTowerToParagon(): boolean {
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower) return false;
+    if (tower.isParagon) {
+      this.setStatus(`${HERO_BY_ID[tower.heroId].name} is already an Ascended Paragon!`);
+      return false;
+    }
+    const sacrificeIds = getParagonSacrificeIds(tower, this.towers);
+    if (sacrificeIds.length < 2) {
+      this.setStatus('Requires Lv3 Hero + 2 other Lv3 Heroes to sacrifice for Paragon Fusion.');
+      return false;
+    }
+    if (!canAfford(this.gold, PARAGON_COST)) {
+      this.setStatus(`Need ${PARAGON_COST}g for Paragon Ascension.`);
+      return false;
+    }
+    this.gold -= PARAGON_COST;
+    let absorbedDmg = 0;
+    let absorbedKills = 0;
+    let absorbedGold = PARAGON_COST;
+    for (const sId of sacrificeIds) {
+      const idx = this.towers.findIndex((t) => t.id === sId);
+      if (idx >= 0) {
+        const sac = this.towers[idx];
+        absorbedDmg += sac.totalDamage;
+        absorbedKills += sac.kills;
+        absorbedGold += sac.goldInvested;
+        this.emitParticles(sac.col + 0.5, sac.row + 0.5, '#c084fc', 18, 2.8);
+        this.towerById.delete(sac.id);
+        this.towers.splice(idx, 1);
+      }
+    }
+    tower.isParagon = true;
+    tower.paragonSacrifices = (tower.paragonSacrifices ?? 0) + 2;
+    tower.totalDamage += absorbedDmg;
+    tower.kills += absorbedKills;
+    tower.goldInvested += absorbedGold;
+    this.refreshSynergies();
+    if (this.isOpenMazing()) {
+      this.invalidateBoardCaches();
+      this.repathActiveCreeps();
+    }
+    this.shockwaves.push({
+      x: tower.col + 0.5,
+      y: tower.row + 0.5,
+      radius: 0.25,
+      maxRadius: 2.4,
+      color: '#e879f9',
+      life: 0.6,
+      maxLife: 0.6,
+    });
+    this.emitParticles(tower.col + 0.5, tower.row + 0.5, '#f0abfc', 30, 3.6);
+    gameAudio.playLevelUp(3);
+    this.setStatus(
+      `COSMIC PARAGON: ${HERO_BY_ID[tower.heroId].name} absorbed 2 Lv3 Champions!`,
+      3.4,
+    );
+    return true;
+  }
+
+  public beginChopTreeMode(): boolean {
+    if (this.phase !== 'playing') return false;
+    if (this.choppingTreeMode) {
+      this.choppingTreeMode = false;
+      return false;
+    }
+    if (!canAfford(this.gold, TREE_CHOP_COST)) {
+      this.setStatus(`Need ${TREE_CHOP_COST}g to clear a forest tree into a Stone Pad.`);
+      return false;
+    }
+    this.cancelActiveModes();
+    this.choppingTreeMode = true;
+    this.setStatus(`Click any Forest Tree tile to carve a buildable Pad (${TREE_CHOP_COST}g).`);
+    return true;
+  }
+
+  public tryChopTreeAt(col: number, row: number): boolean {
+    const grid = this.getEffectiveGrid();
+    if (grid[row]?.[col] !== 'forest') {
+      this.choppingTreeMode = false;
+      this.setStatus('Select a green Forest Tree tile to chop.');
+      return false;
+    }
+    if (!canAfford(this.gold, TREE_CHOP_COST)) {
+      this.choppingTreeMode = false;
+      this.setStatus(`Need ${TREE_CHOP_COST}g to clear Forest Tree.`);
+      return false;
+    }
+    this.gold -= TREE_CHOP_COST;
+    this.choppedTrees.add(`${col},${row}`);
+    this.choppingTreeMode = false;
+    this.neutralCamps = this.neutralCamps.filter((c) => !(c.col === col && c.row === row));
+    this.invalidateBoardCaches();
+    this.emitParticles(col + 0.5, row + 0.5, '#4ade80', 16, 2.4);
+    gameAudio.playPlaceHero();
+    this.setStatus('Forest cleared into a new high-ground Stone Pad!');
+    return true;
+  }
+
+  public beginSummonVanguard(): boolean {
+    if (this.phase !== 'playing') return false;
+    if (this.summoningVanguardMode) {
+      this.summoningVanguardMode = false;
+      return false;
+    }
+    if (this.vanguardCooldown > 0) {
+      this.setStatus(`Vanguard Barracks ready in ${this.vanguardCooldown.toFixed(1)}s.`);
+      return false;
+    }
+    if (!canAfford(this.gold, VANGUARD_COST)) {
+      this.setStatus(`Need ${VANGUARD_COST}g to deploy Radiant Vanguard Knights.`);
+      return false;
+    }
+    this.cancelActiveModes();
+    this.summoningVanguardMode = true;
+    this.setStatus(`Click any Lane tile to deploy 2 Radiant Vanguard Knights (${VANGUARD_COST}g).`);
+    return true;
+  }
+
+  public trySummonVanguardAt(exactX: number, exactY: number, col: number, row: number): boolean {
+    this.summoningVanguardMode = false;
+    const tile = this.getEffectiveGrid()[row]?.[col];
+    if (tile !== 'lane' && tile !== 'pad') {
+      this.setStatus('Click on or beside a creep lane to deploy Vanguard Knights.');
+      return false;
+    }
+    if (this.vanguardCooldown > 0 || !canAfford(this.gold, VANGUARD_COST)) {
+      return false;
+    }
+    this.gold -= VANGUARD_COST;
+    this.vanguardCooldown = VANGUARD_COOLDOWN;
+    for (let k = 0; k < 2; k++) {
+      const offsetX = k === 0 ? -0.18 : 0.18;
+      this.guardians.push({
+        id: this.nextEntityId++,
+        x: exactX + offsetX,
+        y: exactY,
+        hp: 260,
+        maxHp: 260,
+        damage: 26,
+        attackCooldown: 0,
+        life: 16,
+        maxLife: 16,
+        blockingCreepId: null,
+      });
+    }
+    this.emitParticles(exactX, exactY, '#38bdf8', 18, 2.5);
+    gameAudio.playPlaceHero();
+    this.setStatus('Radiant Vanguard Knights hold the lane!');
+    return true;
+  }
+
+  public toggleBarricadeMode(): boolean {
+    if (this.phase !== 'playing') return false;
+    if (this.placingBarricadeMode) {
+      this.placingBarricadeMode = false;
+      return false;
+    }
+    this.cancelActiveModes();
+    this.placingBarricadeMode = true;
+    this.setStatus(`Click Lane/Pad to place or reclaim an Arcane Barricade (${BARRICADE_COST}g) without sealing the route.`);
+    return true;
+  }
+
+  public tryToggleBarricadeAt(col: number, row: number): boolean {
+    const existingIdx = this.mazeBarricades.findIndex((b) => b.col === col && b.row === row);
+    if (existingIdx >= 0) {
+      this.mazeBarricades.splice(existingIdx, 1);
+      const refund = this.waveActive ? Math.round(BARRICADE_COST * 0.7) : BARRICADE_COST;
+      this.gold += refund;
+      this.invalidateBoardCaches();
+      this.repathActiveCreeps();
+      gameAudio.playGold();
+      this.setStatus(`Reclaimed Arcane Barricade (+${refund}g).`);
+      return true;
+    }
+
+    if (!canAfford(this.gold, BARRICADE_COST)) {
+      this.setStatus(`Need ${BARRICADE_COST}g to build an Arcane Barricade.`);
+      return false;
+    }
+    const grid = this.getEffectiveGrid();
+    const allowPads = this.isOpenMazing();
+    const blocked = this.getBlockedKeysSet(allowPads);
+    if (this.towers.some((t) => t.col === col && t.row === row)) {
+      this.setStatus('Tile already occupied by a Hero.');
+      return false;
+    }
+    if (
+      !canPlaceMazeBlocker(
+        { grid, lanes: this.activeStage.lanes },
+        col,
+        row,
+        blocked,
+        this.getMode().reverseTrack,
+        allowPads,
+      )
+    ) {
+      this.setStatus('Cannot block this tile — creeps must keep at least one route to the Ancient!');
+      return false;
+    }
+    this.gold -= BARRICADE_COST;
+    this.mazeBarricades.push({ col, row });
+    this.invalidateBoardCaches();
+    this.repathActiveCreeps();
+    this.emitParticles(col + 0.5, row + 0.5, '#60a5fa', 12, 2.0);
+    gameAudio.playPlaceHero();
+    this.setStatus('Arcane Barricade raised — Dire creep route updated!');
+    return true;
+  }
+
+  public pullNeutralCamp(col: number, row: number): boolean {
+    if (this.phase !== 'playing') return false;
+    const camp = this.neutralCamps.find((c) => c.col === col && c.row === row);
+    if (!camp || camp.active || camp.cooldown > 0) return false;
+    const lanes = this.getEffectiveLanes();
+    const lane = lanes[0];
+    let bestWpIdx = 1;
+    let bestDist = Infinity;
+    for (let k = 1; k < lane.length; k++) {
+      const d = Math.hypot(lane[k].col - col, lane[k].row - row);
+      if (d < bestDist) {
+        bestDist = d;
+        bestWpIdx = k;
+      }
+    }
+    const spawnPt = lane[Math.max(0, bestWpIdx - 1)];
+    camp.cooldown = 28;
+    const hpScale = 1 + Math.max(0, this.wave) * 0.25;
+    for (let k = 0; k < 2; k++) {
+      const neutral = createCreepInstance(
+        this.nextEntityId++,
+        k === 0 ? 'melee' : 'wolf',
+        hpScale * 1.15,
+        spawnPt.col + 0.5 + (k === 0 ? -0.15 : 0.15),
+        spawnPt.row + 0.5,
+        this.difficulty,
+        0,
+      );
+      neutral.name = k === 0 ? 'Neutral Hellbear' : 'Neutral Stalker';
+      neutral.isNeutral = true;
+      neutral.bounty = Math.round(neutral.bounty * 1.85);
+      neutral.waypointIdx = bestWpIdx;
+      this.creeps.push(neutral);
+    }
+    this.emitParticles(col + 0.5, row + 0.5, '#4ade80', 14, 2.2);
+    gameAudio.playWaveHorn();
+    this.setStatus('Neutral Camp pulled! Defeat bonus creeps for extra gold & XP.');
+    return true;
+  }
+
+  private tryCollectRuneAt(x: number, y: number): boolean {
+    for (let i = this.mapRunes.length - 1; i >= 0; i--) {
+      const rune = this.mapRunes[i];
+      if (Math.hypot(rune.x - x, rune.y - y) <= 0.72) {
+        this.mapRunes.splice(i, 1);
+        this.applyRuneEffect(rune);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private applyRuneEffect(rune: MapRune) {
+    this.emitParticles(rune.x, rune.y, rune.color, 18, 2.8);
+    if (rune.type === 'bounty') {
+      const bonus = 45 + this.wave * 8;
+      this.gold += bonus;
+      this.totalEarnedGold += bonus;
+      recordWaveGold(this.goldByWave, Math.max(1, this.wave), 'bonus', bonus);
+      gameAudio.playGold();
+      this.setStatus(`Bounty Rune collected (+${bonus}g)!`);
+    } else if (rune.type === 'double_damage') {
+      this.activeRuneBuffs.doubleDamage = 12;
+      gameAudio.playUpgrade();
+      this.setStatus('Double Damage Rune (+50% Hero DMG for 12s)!');
+    } else if (rune.type === 'haste') {
+      this.activeRuneBuffs.haste = 12;
+      gameAudio.playUpgrade();
+      this.setStatus('Haste Rune (+45% Attack Speed for 12s)!');
+    } else if (rune.type === 'arcane') {
+      this.activeRuneBuffs.arcane = 14;
+      gameAudio.playUpgrade();
+      this.setStatus('Arcane Rune (-45% Ultimate CDs for 14s)!');
+    } else if (rune.type === 'regen') {
+      this.ancientHp = Math.min(this.maxAncientHp, this.ancientHp + 2);
+      gameAudio.playLevelUp(2);
+      this.setStatus('Regen Rune restored +2 Ancient HP!');
+    }
+  }
+
+  private tryCollectRoshanDropAt(x: number, y: number): boolean {
+    for (let i = this.roshanDrops.length - 1; i >= 0; i--) {
+      const drop = this.roshanDrops[i];
+      if (Math.hypot(drop.x - x, drop.y - y) <= 0.8) {
+        this.roshanDrops.splice(i, 1);
+        this.applyRoshanDrop(drop);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private applyRoshanDrop(drop: RoshanDrop) {
+    this.emitParticles(drop.x, drop.y, drop.color, 22, 3.2);
+    if (drop.type === 'aegis') {
+      this.aegisCharges += 1;
+      gameAudio.playLevelUp(3);
+      this.setStatus('Picked up Aegis of the Immortal (Saves Ancient from fatal breach)!');
+    } else if (drop.type === 'cheese') {
+      this.ancientHp = Math.min(this.maxAncientHp, this.ancientHp + 5);
+      this.gold += 80;
+      gameAudio.playGold();
+      this.setStatus('Roshan Cheese consumed (+5 Ancient HP & +80g)!');
+    } else {
+      this.spellCooldowns = { laguna: 0, frost_nova: 0, glyph: 0, voodoo_hex: 0 };
+      for (const t of this.towers) t.ultCooldown = 0;
+      gameAudio.playUpgrade();
+      this.setStatus('Refresher Shard refreshed all Spells & Hero Ultimates!');
+    }
+  }
+
+  public pickPerk(perkId: PerkId): boolean {
+    if (!this.pendingPerkChoices || !this.pendingPerkChoices.includes(perkId)) return false;
+    this.pendingPerkChoices = null;
+    if (!this.activePerks.includes(perkId)) {
+      this.activePerks.push(perkId);
+    }
+    const def = PERK_BY_ID[perkId];
+    if (perkId === 'greed_bank') {
+      this.gold += 120;
+      this.totalEarnedGold += 120;
+      recordWaveGold(this.goldByWave, Math.max(1, this.wave), 'bonus', 120);
+      gameAudio.playGold();
+    } else if (perkId === 'ancient_ward') {
+      this.ancientHp = Math.min(this.maxAncientHp, this.ancientHp + 3);
+      this.aegisCharges += 1;
+      gameAudio.playLevelUp(2);
+    } else {
+      gameAudio.playUpgrade();
+    }
+    this.setStatus(`Citadel Perk Active: ${def.name}!`, 2.6);
+    return true;
+  }
+
+  public investCitadelCaravan(): boolean {
+    if (this.phase !== 'playing') return false;
+    if (this.caravanCount >= MAX_CARAVAN_STACKS) {
+      this.setStatus(`Max Citadel Caravans reached (${MAX_CARAVAN_STACKS}/${MAX_CARAVAN_STACKS}).`);
+      return false;
+    }
+    if (!canAfford(this.gold, CARAVAN_COST)) {
+      this.setStatus(`Need ${CARAVAN_COST}g to commission a Citadel Caravan.`);
+      return false;
+    }
+    this.gold -= CARAVAN_COST;
+    this.caravanCount += 1;
+    gameAudio.playGold();
+    this.setStatus(
+      `Citadel Caravan ${this.caravanCount}/${MAX_CARAVAN_STACKS} deployed (+${this.caravanCount * CARAVAN_INCOME_PER_STACK}g/wave)!`,
+    );
+    return true;
+  }
+
+  public sendMercenaryWave(kind: MercenarySendId): boolean {
+    if (this.phase !== 'playing') return false;
+    if (this.mercenarySendCooldown > 0) {
+      this.setStatus(`Bounty Send ready in ${this.mercenarySendCooldown.toFixed(1)}s.`);
+      return false;
+    }
+    this.mercenarySendCooldown = MERCENARY_SEND_COOLDOWN;
+    const lanes = this.getEffectiveLanes();
+    const lane = lanes[0];
+    const start = lane[0];
+    const hpScale = 1 + Math.max(0, this.wave) * 0.2;
+    const count = kind === 'treasure_courier' ? 2 : 4;
+    for (let i = 0; i < count; i++) {
+      const c = createCreepInstance(
+        this.nextEntityId++,
+        kind === 'treasure_courier' ? 'wolf' : 'melee',
+        hpScale,
+        start.col + 0.5,
+        start.row + 0.5,
+        this.difficulty,
+        0,
+      );
+      c.name = kind === 'treasure_courier' ? 'Golden Courier' : 'Bounty Raider';
+      c.bounty = kind === 'treasure_courier' ? 52 + this.wave * 6 : 32 + this.wave * 4;
+      c.isNeutral = true;
+      this.creeps.push(c);
+    }
+    gameAudio.playWaveHorn();
+    this.setStatus(
+      kind === 'treasure_courier'
+        ? 'Golden Couriers dispatched — slay them for huge bounties!'
+        : 'Bounty Raiders dispatched — intercept for +gold & XP!',
+    );
+    return true;
+  }
+
+  public toggleEnrageNextWave(): boolean {
+    this.enrageNextWave = !this.enrageNextWave;
+    this.setStatus(
+      this.enrageNextWave
+        ? 'Next Wave Enraged: +45% Dire HP & +15% Speed for +55% Gold & XP!'
+        : 'Wave Enrage cancelled.',
+    );
+    return this.enrageNextWave;
+  }
+
+  public toggleSandboxMode(): boolean {
+    this.sandboxMode = !this.sandboxMode;
+    this.setStatus(
+      this.sandboxMode ? 'Sandbox Testing Mode Enabled.' : 'Sandbox Testing Mode Disabled.',
+    );
+    return this.sandboxMode;
+  }
+
+  public sandboxAddGold(amount = 1000): boolean {
+    if (!this.sandboxMode) return false;
+    this.gold += amount;
+    gameAudio.playGold();
+    this.setStatus(`Sandbox: +${amount}g granted.`);
+    return true;
+  }
+
+  public sandboxResetCooldowns(): boolean {
+    if (!this.sandboxMode) return false;
+    this.spellCooldowns = { laguna: 0, frost_nova: 0, glyph: 0, voodoo_hex: 0 };
+    this.vanguardCooldown = 0;
+    this.mercenarySendCooldown = 0;
+    for (const t of this.towers) t.ultCooldown = 0;
+    this.setStatus('Sandbox: All Spell & Hero Ultimate cooldowns reset.');
+    return true;
+  }
+
+  public sandboxSpawnCreep(type: CreepType): boolean {
+    if (!this.sandboxMode || this.phase !== 'playing') return false;
+    const lanes = this.getEffectiveLanes();
+    const start = lanes[0][0];
+    const hpScale = 1 + Math.max(0, this.wave) * 0.25;
+    const c = createCreepInstance(
+      this.nextEntityId++,
+      type,
+      hpScale,
+      start.col + 0.5,
+      start.row + 0.5,
+      this.difficulty,
+      0,
+    );
+    this.creeps.push(c);
+    return true;
+  }
+
+  public toggleMutator(mutatorId: ChallengeMutatorId): boolean {
+    if (!VALID_MUTATORS.has(mutatorId)) return false;
+    const idx = this.activeMutators.indexOf(mutatorId);
+    if (idx >= 0) {
+      this.activeMutators.splice(idx, 1);
+    } else {
+      this.activeMutators.push(mutatorId);
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(MUTATORS_KEY, JSON.stringify(this.activeMutators));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    this.invalidateBoardCaches();
+    return idx < 0;
+  }
+
+  public toggleFavoriteStage(stageId: StageId): boolean {
+    const idx = this.favoriteStages.indexOf(stageId);
+    if (idx >= 0) {
+      this.favoriteStages.splice(idx, 1);
+    } else {
+      this.favoriteStages.push(stageId);
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(FAVORITE_STAGES_KEY, JSON.stringify(this.favoriteStages));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return idx < 0;
+  }
+
+  public setReducedMotion(enabled: boolean): boolean {
+    this.reducedMotion = enabled;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(REDUCED_MOTION_KEY, enabled ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return this.reducedMotion;
+  }
+
+  public setColorblindMode(enabled: boolean): boolean {
+    this.colorblindMode = enabled;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(COLORBLIND_KEY, enabled ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return this.colorblindMode;
+  }
+
+  public persistSavedRun(): SavedRunSummary | null {
+    if (this.phase !== 'playing' && this.phase !== 'paused') return null;
+    const mode = this.getMode();
+    const summary: SavedRunSummary = {
+      stageId: this.stageId,
+      gameMode: this.gameMode,
+      difficulty: this.difficulty,
+      wave: this.wave,
+      totalWaves: this.endlessMode ? Math.max(20, this.wave) : mode.totalWaves,
+      ancientHp: Math.round(this.ancientHp),
+      gold: Math.round(this.gold),
+      savedAt: Date.now(),
+      mutators: [...this.activeMutators],
+    };
+    const payload: PersistedRunPayload = {
+      summary,
+      endlessMode: this.endlessMode,
+      towers: this.towers.map((t) => ({ ...t, items: [...t.items], activeSynergies: [...t.activeSynergies] })),
+      choppedTrees: Array.from(this.choppedTrees),
+      mazeBarricades: this.mazeBarricades.map((b) => ({ ...b })),
+      mutators: [...this.activeMutators],
+      activePerks: [...this.activePerks],
+      aegisCharges: this.aegisCharges,
+      enrageNextWave: this.enrageNextWave,
+      caravanCount: this.caravanCount,
+      goldByWave: this.goldByWave.map((g) => ({ ...g })),
+      score: Math.round(this.score),
+      kills: this.kills,
+      elapsedSeconds: Math.round(this.elapsedSeconds),
+    };
+    this.savedRunSummary = summary;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(SAVED_RUN_KEY, JSON.stringify(payload));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return summary;
+  }
+
+  public resumeSavedRun(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      const raw = window.localStorage.getItem(SAVED_RUN_KEY);
+      if (!raw) return false;
+      const payload = JSON.parse(raw) as PersistedRunPayload;
+      if (!payload?.summary || !(payload.summary.stageId in STAGE_BY_ID)) return false;
+
+      this.setStage(payload.summary.stageId);
+      this.setGameMode(payload.summary.gameMode);
+      this.setDifficulty(payload.summary.difficulty);
+      this.activeMutators = Array.isArray(payload.mutators)
+        ? payload.mutators.filter((m) => VALID_MUTATORS.has(m))
+        : [];
+      this.resetMatch(true);
+
+      this.gold = payload.summary.gold;
+      this.ancientHp = Math.max(1, payload.summary.ancientHp);
+      this.wave = payload.summary.wave;
+      this.endlessMode = Boolean(payload.endlessMode);
+      this.score = payload.score ?? 0;
+      this.kills = payload.kills ?? 0;
+      this.elapsedSeconds = payload.elapsedSeconds ?? 0;
+      this.aegisCharges = payload.aegisCharges ?? 0;
+      this.enrageNextWave = Boolean(payload.enrageNextWave);
+      this.caravanCount = payload.caravanCount ?? 0;
+      this.activePerks = Array.isArray(payload.activePerks) ? [...payload.activePerks] : [];
+      this.choppedTrees = new Set(Array.isArray(payload.choppedTrees) ? payload.choppedTrees : []);
+      this.mazeBarricades = Array.isArray(payload.mazeBarricades)
+        ? payload.mazeBarricades.map((b) => ({ ...b }))
+        : [];
+      if (Array.isArray(payload.goldByWave)) {
+        this.goldByWave = payload.goldByWave.map((g) => ({ ...g }));
+      }
+      this.towers = (payload.towers ?? []).map((t) => ({
+        ...t,
+        items: [...(t.items ?? [])],
+        activeSynergies: [...(t.activeSynergies ?? [])],
+        activeTargetId: null,
+      }));
+      this.towerById.clear();
+      let maxId = this.nextEntityId;
+      for (const t of this.towers) {
+        this.towerById.set(t.id, t);
+        if (t.id >= maxId) maxId = t.id + 1;
+      }
+      this.nextEntityId = maxId;
+      this.invalidateBoardCaches();
+      this.refreshSynergies();
+      this.setStatus(`Resumed Wave ${this.wave} Defense!`, 2.6);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public discardSavedRun() {
+    this.savedRunSummary = null;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(SAVED_RUN_KEY);
+      } catch {
+        // ignore
+      }
+    }
   }
 
   public sellSelectedTower(): boolean {
@@ -1247,6 +2546,11 @@ export class GameEngine {
     this.towers.splice(idx, 1);
     this.towerById.delete(tower.id);
     this.selectedTowerId = null;
+    this.refreshSynergies();
+    if (this.isOpenMazing()) {
+      this.invalidateBoardCaches();
+      this.repathActiveCreeps();
+    }
     this.emitParticles(tower.col + 0.5, tower.row + 0.5, '#fbbf24', 10, 1.8);
     gameAudio.playGold();
     this.setStatus(`Dismissed ${hero.name} (+${refund}g).`);
@@ -1263,7 +2567,7 @@ export class GameEngine {
   public cycleSelectedTowerPriority(): TargetPriority | null {
     const tower = this.getTowerById(this.selectedTowerId);
     if (!tower) return null;
-    const order: TargetPriority[] = ['first', 'last', 'strong', 'close'];
+    const order: TargetPriority[] = ['first', 'last', 'strong', 'close', 'shielded', 'stealth'];
     const idx = order.indexOf(tower.targetPriority);
     const next = order[(idx + 1) % order.length];
     tower.targetPriority = next;
@@ -1272,12 +2576,15 @@ export class GameEngine {
 
   private queueWaveSpawns(waveNumber: number, gameMode: GameModeId) {
     const plan = createWavePlan(waveNumber, gameMode);
+    const enraged = this.enrageNextWave;
+    if (enraged) this.enrageNextWave = false;
     for (const entry of plan) {
       for (let i = 0; i < entry.count; i++) {
         this.pendingSpawns.push({
           type: entry.type,
           hpScale: entry.hpScale,
           delay: entry.interval,
+          isEnraged: enraged,
         });
       }
     }
@@ -1368,18 +2675,82 @@ export class GameEngine {
     const simDt = clampedDt * this.speedMultiplier;
     this.elapsedSeconds += simDt;
 
-    // Cooldowns
-    this.spellCooldowns.laguna = Math.max(0, this.spellCooldowns.laguna - simDt);
-    this.spellCooldowns.frost_nova = Math.max(0, this.spellCooldowns.frost_nova - simDt);
-    this.spellCooldowns.glyph = Math.max(0, this.spellCooldowns.glyph - simDt);
-    this.spellCooldowns.voodoo_hex = Math.max(0, this.spellCooldowns.voodoo_hex - simDt);
+    // Cooldowns & world buff timers
+    const spellRate = this.activePerks.includes('arcane_surge') ? 1.22 : 1;
+    this.spellCooldowns.laguna = Math.max(0, this.spellCooldowns.laguna - simDt * spellRate);
+    this.spellCooldowns.frost_nova = Math.max(0, this.spellCooldowns.frost_nova - simDt * spellRate);
+    this.spellCooldowns.glyph = Math.max(0, this.spellCooldowns.glyph - simDt * spellRate);
+    this.spellCooldowns.voodoo_hex = Math.max(0, this.spellCooldowns.voodoo_hex - simDt * spellRate);
     this.glyphActiveTimer = Math.max(0, this.glyphActiveTimer - simDt);
+    this.vanguardCooldown = Math.max(0, this.vanguardCooldown - simDt);
+    this.mercenarySendCooldown = Math.max(0, this.mercenarySendCooldown - simDt);
+    this.activeRuneBuffs.doubleDamage = Math.max(0, this.activeRuneBuffs.doubleDamage - simDt);
+    this.activeRuneBuffs.haste = Math.max(0, this.activeRuneBuffs.haste - simDt);
+    this.activeRuneBuffs.arcane = Math.max(0, this.activeRuneBuffs.arcane - simDt);
+
+    for (const camp of this.neutralCamps) {
+      if (!camp.active && camp.cooldown > 0) {
+        camp.cooldown = Math.max(0, camp.cooldown - simDt);
+      }
+    }
+
+    // Expire Map Runes & Roshan Drops
+    for (let i = this.mapRunes.length - 1; i >= 0; i--) {
+      this.mapRunes[i].life -= simDt;
+      if (this.mapRunes[i].life <= 0) this.mapRunes.splice(i, 1);
+    }
+    for (let i = this.roshanDrops.length - 1; i >= 0; i--) {
+      this.roshanDrops[i].life -= simDt;
+      if (this.roshanDrops[i].life <= 0) this.roshanDrops.splice(i, 1);
+    }
+
+    // Spawn River / Lane Power Runes periodically during active waves
+    if (this.waveActive) {
+      this.runeSpawnTimer -= simDt;
+      if (this.runeSpawnTimer <= 0 && this.mapRunes.length < 2) {
+        this.runeSpawnTimer = 18;
+        this.spawnRandomMapRune();
+      }
+    }
 
     const mode = this.getMode();
-    const lanes = getEffectiveStageLanes(this.activeStage, mode.reverseTrack);
+    const lanes = this.getEffectiveLanes();
 
-    // Inter-wave countdown -> auto-spawn next enemy wave at 0
-    if (!this.waveActive && this.nextWaveTimer > 0 && (this.endlessMode || this.wave < mode.totalWaves)) {
+    // Update Vanguard Guardians & mark blocked creeps
+    this.blockedCreepIds.clear();
+    for (let gIdx = this.guardians.length - 1; gIdx >= 0; gIdx--) {
+      const g = this.guardians[gIdx];
+      g.life -= simDt;
+      g.attackCooldown = Math.max(0, g.attackCooldown - simDt);
+      if (g.life <= 0 || g.hp <= 0) {
+        this.guardians.splice(gIdx, 1);
+        continue;
+      }
+      let engaged = 0;
+      for (let cIdx = 0; cIdx < this.creeps.length && engaged < 2; cIdx++) {
+        const c = this.creeps[cIdx];
+        if (c.dead || c.reachedEnd) continue;
+        if (Math.hypot(c.x - g.x, c.y - g.y) <= 0.72) {
+          this.blockedCreepIds.add(c.id);
+          g.blockingCreepId = c.id;
+          engaged += 1;
+          g.hp -= Math.max(6, c.ancientDamage * 7) * simDt;
+          if (g.attackCooldown <= 0) {
+            g.attackCooldown = 0.85;
+            this.damageCreep(c, g.damage, false, null, { hitSource: 'tower', rawDamage: g.damage });
+          }
+        }
+      }
+      if (engaged === 0) g.blockingCreepId = null;
+    }
+
+    // Inter-wave countdown -> auto-spawn next enemy wave at 0 (pause countdown while drafting perk)
+    if (
+      !this.waveActive &&
+      this.pendingPerkChoices === null &&
+      this.nextWaveTimer > 0 &&
+      (this.endlessMode || this.wave < mode.totalWaves)
+    ) {
       this.nextWaveTimer = Math.max(0, this.nextWaveTimer - simDt);
       if (this.nextWaveTimer <= 0) {
         this.startNextWave();
@@ -1401,17 +2772,42 @@ export class GameEngine {
         const routeIdx = this.spawnLaneCursor % lanes.length;
         this.spawnLaneCursor += 1;
         const start = lanes[routeIdx][0];
-        this.creeps.push(
-          createCreepInstance(
-            this.nextEntityId++,
-            next.type,
-            next.hpScale,
-            start.col + 0.5,
-            start.row + 0.5,
-            this.difficulty,
-            routeIdx,
-          ),
+        const spawned = createCreepInstance(
+          this.nextEntityId++,
+          next.type,
+          next.hpScale,
+          start.col + 0.5,
+          start.row + 0.5,
+          this.difficulty,
+          routeIdx,
         );
+        if (next.isEnraged) {
+          spawned.isEnraged = true;
+          spawned.maxHp = Math.round(spawned.maxHp * 1.45);
+          spawned.hp = spawned.maxHp;
+          spawned.displayHp = spawned.maxHp;
+          spawned.speed = Number((spawned.speed * 1.15).toFixed(2));
+          spawned.bounty = Math.round(spawned.bounty * 1.55);
+        }
+        if (this.activeMutators.includes('half_gold')) {
+          spawned.bounty = Math.max(1, Math.round(spawned.bounty * 0.8));
+        }
+        if (this.activeMutators.includes('swift_dire')) {
+          spawned.speed = Number((spawned.speed * 1.25).toFixed(2));
+        }
+        if (
+          this.activeMutators.includes('double_boss_hp') &&
+          (spawned.type === 'roshan' || spawned.type === 'siege')
+        ) {
+          spawned.maxHp = Math.round(spawned.maxHp * 1.75);
+          spawned.hp = spawned.maxHp;
+          spawned.displayHp = spawned.maxHp;
+          if (spawned.shieldHp > 0) {
+            spawned.shieldHp = Math.round(spawned.shieldHp * 1.75);
+            spawned.maxShieldHp = spawned.shieldHp;
+          }
+        }
+        this.creeps.push(spawned);
         this.spawnTimer = next.delay;
       }
     } else if (
@@ -1506,7 +2902,10 @@ export class GameEngine {
         mode.allowWaveBonusGold && mastery.interestPct > 0
           ? calculateInterestGold(this.gold, mastery.interestPct)
           : 0;
-      const totalBonus = clearBonus + interestBonus;
+      const caravanBonus = mode.allowWaveBonusGold
+        ? this.caravanCount * CARAVAN_INCOME_PER_STACK
+        : 0;
+      const totalBonus = clearBonus + interestBonus + caravanBonus;
 
       if (totalBonus > 0) {
         this.gold += totalBonus;
@@ -1524,8 +2923,29 @@ export class GameEngine {
             ? 1.8
             : INTER_WAVE_COUNTDOWN_SECONDS;
         this.nextWaveTimer = this.nextWaveDuration;
-        if (interestBonus > 0) {
-          this.setStatus(`Wave ${this.wave} Cleared! +${clearBonus}g (+${interestBonus}g Interest)`);
+
+        // Milestone Rogue-lite Perk Draft at Waves 3, 6, 9 (and every 4 Endless waves)
+        if (
+          !this.pendingPerkChoices &&
+          (this.wave === 3 ||
+            this.wave === 6 ||
+            this.wave === 9 ||
+            (this.endlessMode && this.wave > 10 && this.wave % 4 === 0))
+        ) {
+          const choices = pickPerkDraftChoices(this.activePerks, 3);
+          if (choices.length > 0) {
+            this.pendingPerkChoices = choices;
+          }
+        }
+
+        // Auto-save run state between waves
+        this.persistSavedRun();
+
+        if (interestBonus > 0 || caravanBonus > 0) {
+          const extras: string[] = [];
+          if (interestBonus > 0) extras.push(`+${interestBonus}g Interest`);
+          if (caravanBonus > 0) extras.push(`+${caravanBonus}g Caravan`);
+          this.setStatus(`Wave ${this.wave} Cleared! +${clearBonus}g (${extras.join(' · ')})`);
         } else if (clearBonus > 0) {
           this.setStatus(`Wave ${this.wave} Cleared! +${clearBonus}g Bonus`);
         } else {
@@ -1546,6 +2966,7 @@ export class GameEngine {
     });
 
     if (outcome === 'victory') {
+      this.discardSavedRun();
       this.score += this.ancientHp * 50 + this.gold;
       this.saveBestScore();
       const finalScore = Math.round(this.score);
@@ -1560,7 +2981,8 @@ export class GameEngine {
       if (!existingModes.includes(this.gameMode)) {
         this.clearedModesByStage[this.stageId] = [...existingModes, this.gameMode];
       }
-      this.masteryShards += 3;
+      const mutatorBonus = computeMutatorShardBonus(this.activeMutators);
+      this.masteryShards += 3 + mutatorBonus;
       this.persistMastery();
 
       if (typeof window !== 'undefined') {
@@ -1583,11 +3005,39 @@ export class GameEngine {
       this.phase = 'victory';
       gameAudio.playVictory(stars);
     } else if (outcome === 'gameover') {
+      this.discardSavedRun();
       this.saveBestScore();
       this.evaluateAndPersistAchievements(true);
       this.phase = 'gameover';
       gameAudio.playDefeat();
     }
+  }
+
+  private spawnRandomMapRune() {
+    const grid = this.getEffectiveGrid();
+    const spots: GridCoord[] = [];
+    for (let r = 1; r < GRID_ROWS - 1; r++) {
+      for (let c = 1; c < GRID_COLS - 1; c++) {
+        if (grid[r]?.[c] === 'river' || grid[r]?.[c] === 'lane') {
+          spots.push({ col: c, row: r });
+        }
+      }
+    }
+    if (spots.length === 0) return;
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+    const types: RuneType[] = ['bounty', 'double_damage', 'haste', 'arcane', 'regen'];
+    const type = types[Math.floor(Math.random() * types.length)];
+    const meta = RUNE_META[type];
+    this.mapRunes.push({
+      id: this.nextEntityId++,
+      type,
+      label: meta.label,
+      color: meta.color,
+      x: spot.col + 0.5,
+      y: spot.row + 0.5,
+      life: 24,
+      maxLife: 24,
+    });
   }
 
   private saveBestScore() {
@@ -1600,7 +3050,7 @@ export class GameEngine {
   }
 
   private advanceCreepAlongLane(creep: Creep, stepDist: number): boolean {
-    const lanes = getEffectiveStageLanes(this.activeStage, this.getMode().reverseTrack);
+    const lanes = this.getEffectiveLanes();
     const lane = lanes[creep.routeIdx] ?? lanes[0];
     let remaining = stepDist;
 
@@ -1680,8 +3130,24 @@ export class GameEngine {
         if (c.slowTimer <= 0) c.slowFactor = 1;
       }
 
+      if (c.poisonTimer && c.poisonTimer > 0 && c.poisonDps && c.poisonDps > 0) {
+        c.poisonTimer = Math.max(0, c.poisonTimer - dt);
+        const tickDmg = Math.max(1, Math.round(c.poisonDps * dt * 2)) * 0.5;
+        if (tickDmg > 0) {
+          c.hp -= tickDmg;
+          if (c.hp <= 0) {
+            this.damageCreep(c, 1, false, null, { hitSource: 'spell', spellLabel: 'VENOM', accentColor: '#22c55e' });
+            continue;
+          }
+        }
+      }
+
       if (c.stunTimer > 0) {
         c.stunTimer -= dt;
+        continue;
+      }
+
+      if (this.blockedCreepIds.has(c.id)) {
         continue;
       }
 
@@ -1850,6 +3316,23 @@ export class GameEngine {
       if (reachedAncient) {
         c.reachedEnd = true;
         this.ancientHp = Math.max(0, this.ancientHp - c.ancientDamage);
+        if (this.ancientHp <= 0 && this.aegisCharges > 0) {
+          this.aegisCharges -= 1;
+          this.ancientHp = Math.min(
+            this.maxAncientHp,
+            Math.max(5, Math.round(this.maxAncientHp * 0.4)),
+          );
+          this.shockwaves.push({
+            x: c.x,
+            y: c.y,
+            radius: 0.25,
+            maxRadius: 2.2,
+            color: '#facc15',
+            life: 0.55,
+            maxLife: 0.55,
+          });
+          this.setStatus('Aegis of the Immortal Saved the Ancient!', 3.2);
+        }
         this.trauma = Math.min(1, this.trauma + 0.35);
         gameAudio.playAncientHit();
         this.emitParticles(c.x, c.y, '#ef4444', 14, 2.5);
@@ -1869,6 +3352,12 @@ export class GameEngine {
       const tower = this.towers[i];
       tower.recoil = Math.max(0, tower.recoil - dt * 6);
       tower.cooldown = Math.max(0, tower.cooldown - dt);
+      if (tower.ultActiveTimer > 0) {
+        tower.ultActiveTimer = Math.max(0, tower.ultActiveTimer - dt);
+      }
+      if (tower.ultCooldown > 0) {
+        tower.ultCooldown = Math.max(0, tower.ultCooldown - dt);
+      }
       if (tower.disabledTimer > 0) {
         tower.disabledTimer = Math.max(0, tower.disabledTimer - dt);
         tower.activeTargetId = null;
@@ -1876,7 +3365,16 @@ export class GameEngine {
       }
 
       const hero = HERO_BY_ID[tower.heroId];
-      const stats = calculateTowerStats(hero, tower.level, tower.items, glyphOn, mastery);
+      const stats = calculateTowerStats(
+        hero,
+        tower.level,
+        tower.items,
+        glyphOn,
+        mastery,
+        this.buildTowerStatsContext(tower),
+      );
+      const cdMult = stats.ultCooldownMult * (this.activePerks.includes('arcane_surge') ? 0.78 : 1);
+      tower.ultMaxCooldown = Number(Math.max(4, HERO_ULTIMATES[tower.heroId].cooldown * cdMult).toFixed(1));
 
       const tx = tower.col + 0.5;
       const ty = tower.row + 0.5;
@@ -1892,6 +3390,9 @@ export class GameEngine {
       tower.activeTargetId = bestTarget ? bestTarget.id : null;
 
       if (bestTarget) {
+        if (tower.ultAutoCast && tower.ultCooldown <= 0) {
+          this.castTowerUltimate(tower.id);
+        }
         tower.angle = Math.atan2(bestTarget.y - ty, bestTarget.x - tx);
         if (tower.cooldown <= 0) {
           tower.cooldown = 1 / stats.attackRate;
@@ -1901,8 +3402,12 @@ export class GameEngine {
           gameAudio.playHeroAttack(tower.heroId);
           if (isCrit) gameAudio.playCrit();
 
+          const shieldMult =
+            (hero.shieldMultiplier ?? 1) + (this.activePerks.includes('siege_breaker') ? 0.35 : 0);
+          const poisonDps = this.activePerks.includes('venomous_blades') ? 14 : 0;
+
           if (hero.attackType === 'melee') {
-            this.resolveMeleeStrike(tower, bestTarget, stats, dmg, isCrit, hero);
+            this.resolveMeleeStrike(tower, bestTarget, stats, dmg, isCrit, hero, shieldMult, poisonDps);
           } else {
             this.projectiles.push({
               id: this.nextEntityId++,
@@ -1923,8 +3428,9 @@ export class GameEngine {
               armorShred: stats.armorShred,
               chainTargets: stats.chainTargets,
               chainDamage: stats.chainDamage,
-              trueSight: hero.trueSight ?? false,
-              shieldMultiplier: hero.shieldMultiplier ?? 1,
+              trueSight: stats.trueSight,
+              shieldMultiplier: shieldMult,
+              poisonDps,
               color: isCrit ? '#fb7185' : hero.projectileColor,
               sourceTowerId: tower.id,
             });
@@ -1966,6 +3472,8 @@ export class GameEngine {
     damage: number,
     isCrit: boolean,
     hero: HeroDef,
+    shieldMultiplier = hero.shieldMultiplier ?? 1,
+    poisonDps = 0,
   ) {
     const tx = tower.col + 0.5;
     const ty = tower.row + 0.5;
@@ -2018,8 +3526,9 @@ export class GameEngine {
       armorShred: stats.armorShred,
       chainTargets: stats.chainTargets,
       chainDamage: stats.chainDamage,
-      trueSight: hero.trueSight ?? false,
-      shieldMultiplier: hero.shieldMultiplier ?? 1,
+      trueSight: stats.trueSight,
+      shieldMultiplier,
+      poisonDps,
       color: strikeColor,
     };
 
@@ -2182,6 +3691,11 @@ export class GameEngine {
       if (meta.stunDuration > 0 && Math.random() < 0.35) {
         creep.stunTimer = Math.max(creep.stunTimer, meta.stunDuration);
       }
+    }
+
+    if (meta.poisonDps && meta.poisonDps > 0) {
+      creep.poisonDps = Math.max(creep.poisonDps ?? 0, meta.poisonDps);
+      creep.poisonTimer = Math.max(creep.poisonTimer ?? 0, 3.0);
     }
 
     this.damageCreep(creep, finalDmg, meta.isCrit, tower, {
@@ -2397,17 +3911,40 @@ export class GameEngine {
       creep.hp = 0;
       creep.dead = true;
       creep.koTimer = 0.3;
-      this.gold += creep.bounty;
       this.kills += 1;
-      this.score += creep.bounty * 5;
+
+      let bounty = creep.bounty;
+      if (this.activePerks.includes('greed_bank')) {
+        bounty = Math.round(bounty * 1.08);
+      }
+      if (this.activePerks.includes('midas_touch') && this.kills % 5 === 0) {
+        bounty += 4;
+      }
+      if (tower) {
+        const towerStats = calculateTowerStats(
+          HERO_BY_ID[tower.heroId],
+          tower.level,
+          tower.items,
+          this.glyphActiveTimer > 0,
+          this.getMasteryBonuses(),
+          this.buildTowerStatsContext(tower),
+        );
+        bounty += towerStats.killGoldBonus;
+      }
+
+      this.gold += bounty;
+      this.score += bounty * 5;
       this.careerProgress.lifetimeKills += 1;
-      this.careerProgress.lifetimeGoldEarned += creep.bounty;
-      this.totalEarnedGold += creep.bounty;
-      recordWaveGold(this.goldByWave, this.wave, 'bounty', creep.bounty);
+      this.careerProgress.lifetimeGoldEarned += bounty;
+      this.totalEarnedGold += bounty;
+      recordWaveGold(this.goldByWave, Math.max(1, this.wave), 'bounty', bounty);
       if (tower) {
         tower.kills += 1;
         if (tower.level < 3) {
-          const gainedXp = CREEP_BASE_STATS[creep.type].xp;
+          const baseXp = CREEP_BASE_STATS[creep.type].xp * (creep.isEnraged ? 1.55 : 1);
+          const gainedXp = Math.round(
+            baseXp * (this.activePerks.includes('midas_touch') ? 1.35 : 1),
+          );
           const next = applyHeroXpGain(tower.level, tower.xp, gainedXp);
           tower.xp = next.xp;
           if (next.leveledUp) {
@@ -2465,6 +4002,26 @@ export class GameEngine {
         this.hitstopTimer = Math.max(this.hitstopTimer, 0.055);
         this.trauma = Math.min(1, this.trauma + 0.45);
         this.emitParticles(creep.x, creep.y, '#fbbf24', 26, 3.8);
+
+        // Spawn collectible Roshan relic drop
+        this.roshanDropToggle = !this.roshanDropToggle;
+        const dropType: RoshanDropType =
+          this.aegisCharges === 0 ? 'aegis' : this.roshanDropToggle ? 'cheese' : 'refresher_shard';
+        const dropMeta: Record<RoshanDropType, { label: string; color: string }> = {
+          aegis: { label: 'Aegis Drop', color: '#facc15' },
+          cheese: { label: 'Roshan Cheese', color: '#fbbf24' },
+          refresher_shard: { label: 'Refresher Shard', color: '#c084fc' },
+        };
+        this.roshanDrops.push({
+          id: this.nextEntityId++,
+          type: dropType,
+          label: dropMeta[dropType].label,
+          color: dropMeta[dropType].color,
+          x: creep.x,
+          y: creep.y,
+          life: 30,
+          maxLife: 30,
+        });
       } else {
         this.emitParticles(creep.x, creep.y, '#ef4444', 10, 2.2);
       }
@@ -2473,7 +4030,7 @@ export class GameEngine {
         y: creep.y - creep.radius - 0.32,
         vx: 0.34,
         vy: -1.15,
-        text: `+${creep.bounty}g`,
+        text: `+${bounty}g`,
         color: '#facc15',
         kind: 'gold',
         life: 0.85,
@@ -2627,6 +4184,27 @@ export class GameEngine {
       if (v) clearedModesCopy[k as StageId] = [...v];
     }
 
+    const totalTeamDamage = this.towers.reduce((sum, t) => sum + t.totalDamage, 0);
+    const towerAnalytics: TowerAnalyticsEntry[] = this.towers.map((t) => {
+      const dmg = Math.round(t.totalDamage);
+      const invested = Math.max(1, t.goldInvested || HERO_BY_ID[t.heroId].cost);
+      return {
+        towerId: t.id,
+        heroId: t.heroId,
+        heroName: HERO_BY_ID[t.heroId].name,
+        level: t.level,
+        kills: t.kills,
+        totalDamage: dmg,
+        dps: this.elapsedSeconds > 0 ? Number((dmg / this.elapsedSeconds).toFixed(1)) : 0,
+        goldInvested: invested,
+        damagePerGold: Number((dmg / invested).toFixed(2)),
+        damageSharePct: totalTeamDamage > 0 ? Math.round((t.totalDamage / totalTeamDamage) * 100) : 0,
+        items: [...t.items],
+        activeSynergies: [...t.activeSynergies],
+        isParagon: Boolean(t.isParagon),
+      };
+    });
+
     return {
       phase: this.phase,
       gameMode: this.gameMode,
@@ -2651,24 +4229,53 @@ export class GameEngine {
       completedStages: { ...this.completedStages },
       stageStars: { ...this.stageStars },
       clearedModesByStage: clearedModesCopy,
+      favoriteStages: [...this.favoriteStages],
       masteryShards: this.masteryShards,
       masteryRanks: { ...this.masteryRanks },
       masteryActive: mode.allowMastery,
       muted: this.muted,
       showDamageNumbers: this.showDamageNumbers,
+      reducedMotion: this.reducedMotion,
+      colorblindMode: this.colorblindMode,
       audioSettings: { ...this.audioSettings },
       selectedBuildHero: this.selectedBuildHero,
       selectedTower: selectedTower ? { ...selectedTower, items: [...selectedTower.items] } : null,
       targetingSpell: this.targetingSpell,
+      relocatingTowerId: this.relocatingTowerId,
+      choppingTreeMode: this.choppingTreeMode,
+      summoningVanguardMode: this.summoningVanguardMode,
+      transferringItemSlot: this.transferringItemSlot ? { ...this.transferringItemSlot } : null,
       spellCooldowns: {
         laguna: Number(this.spellCooldowns.laguna.toFixed(1)),
         frost_nova: Number(this.spellCooldowns.frost_nova.toFixed(1)),
         glyph: Number(this.spellCooldowns.glyph.toFixed(1)),
         voodoo_hex: Number(this.spellCooldowns.voodoo_hex.toFixed(1)),
       },
+      vanguardCooldown: Number(this.vanguardCooldown.toFixed(1)),
       glyphActiveTimer: Number(this.glyphActiveTimer.toFixed(1)),
+      isNightTime: this.isNightActive(),
+      enrageNextWave: this.enrageNextWave,
+      sandboxMode: this.sandboxMode,
+      aegisCharges: this.aegisCharges,
+      activeRuneBuffs: { ...this.activeRuneBuffs },
+      activePerks: [...this.activePerks],
+      pendingPerkChoices: this.pendingPerkChoices ? [...this.pendingPerkChoices] : null,
+      activeRunesCount: this.mapRunes.length,
+      roshanDropsCount: this.roshanDrops.length,
+      guardiansCount: this.guardians.length,
+      neutralCampsReady: this.neutralCamps.filter((c) => !c.active && c.cooldown <= 0).length,
+      choppedTreesCount: this.choppedTrees.size,
+      mazeBarricades: this.mazeBarricades.map((b) => ({ ...b })),
+      placingBarricadeMode: this.placingBarricadeMode,
+      isMazingActive: this.isMazingActive(),
+      activeMutators: [...this.activeMutators],
+      caravanCount: this.caravanCount,
+      caravanIncomePerWave: this.caravanCount * CARAVAN_INCOME_PER_STACK,
+      mercenarySendCooldown: Number(this.mercenarySendCooldown.toFixed(1)),
+      customStagesCount: CUSTOM_STAGE_LIST.length,
       towersCount: this.towers.length,
       maxTowers: mode.maxTowers,
+      towerAnalytics,
       mvpHero,
       earnedStars: this.earnedStars,
       elapsedSeconds: Math.round(this.elapsedSeconds),
@@ -2678,6 +4285,7 @@ export class GameEngine {
       goldByWave: this.goldByWave.map((entry) => ({ ...entry })),
       careerProgress: { ...this.careerProgress },
       unlockedAchievements: { ...this.unlockedAchievements },
+      savedRunSummary: this.savedRunSummary ? { ...this.savedRunSummary } : null,
     };
   }
 }
