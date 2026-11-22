@@ -1,3 +1,4 @@
+import { HERO_BY_ID } from './data';
 import type { HeroId, TacticalPingKind } from './types';
 
 export interface LevelUpNote {
@@ -195,6 +196,23 @@ class GameAudio {
       case 'invoker':
         this.playTone(420, 210, 0.12, 'triangle', 0.06);
         break;
+      default: {
+        const hero = HERO_BY_ID[heroId];
+        if (!hero || hero.attackType === 'melee') {
+          if (hero?.primaryAttribute === 'strength') {
+            this.playTone(165, 68, 0.12, 'sawtooth', 0.065);
+          } else {
+            this.playTone(480, 195, 0.08, 'triangle', 0.05);
+          }
+        } else if (hero.primaryAttribute === 'intelligence') {
+          this.playTone(640, 290, 0.1, 'sine', 0.048);
+        } else if (hero.primaryAttribute === 'universal') {
+          this.playTone(580, 240, 0.095, 'triangle', 0.05);
+        } else {
+          this.playTone(720, 340, 0.085, 'triangle', 0.046);
+        }
+        break;
+      }
     }
   }
 

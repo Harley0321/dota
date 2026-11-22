@@ -104,6 +104,8 @@ function computeHudDigest(engine: GameEngine): string {
     sel ? sel.ultCooldown.toFixed(1) : '',
     sel?.ultAutoCast ? 1 : 0,
     sel?.isParagon ? 1 : 0,
+    sel?.hasScepter ? 1 : 0,
+    `${engine.attributeResonanceCounts.strength},${engine.attributeResonanceCounts.agility},${engine.attributeResonanceCounts.intelligence},${engine.attributeResonanceCounts.universal}`,
     engine.relocatingTowerId ?? '',
     engine.choppingTreeMode ? 1 : 0,
     engine.summoningVanguardMode ? 1 : 0,
@@ -242,7 +244,7 @@ export default function App() {
   // Preload default hero portraits into canvas image cache
   useEffect(() => {
     for (const hero of HERO_LIST) {
-      if (!portraitCacheRef.current.has(hero.portraitSrc)) {
+      if (hero.portraitSrc && !portraitCacheRef.current.has(hero.portraitSrc)) {
         const img = new Image();
         img.src = hero.portraitSrc;
         portraitCacheRef.current.set(hero.portraitSrc, img);
@@ -256,7 +258,10 @@ export default function App() {
       const img = new Image();
       img.src = dataUrl;
       portraitCacheRef.current.set(dataUrl, img);
-      portraitCacheRef.current.set(HERO_BY_ID[heroId].portraitSrc, img);
+      const baseSrc = HERO_BY_ID[heroId].portraitSrc;
+      if (baseSrc) {
+        portraitCacheRef.current.set(baseSrc, img);
+      }
       needsStaticRedrawRef.current = true;
       setCustomPortraits((prev) => ({ ...prev, [heroId]: dataUrl }));
     },
@@ -659,7 +664,7 @@ export default function App() {
 
       if (engine.phase !== 'playing') return;
 
-      const hotkeyHero = HERO_LIST.find((h) => h.hotkey === e.key);
+      const hotkeyHero = HERO_LIST.find((h) => h.hotkey !== '' && h.hotkey === e.key);
       if (hotkeyHero) {
         engine.selectHeroToBuild(hotkeyHero.id);
         syncHud();
@@ -677,6 +682,23 @@ export default function App() {
         syncHud();
       } else if ((e.key === 'u' || e.key === 'U') && engine.selectedTowerId !== null) {
         engine.castTowerUltimate(engine.selectedTowerId);
+        syncHud();
+      } else if ((e.key === 'g' || e.key === 'G') && engine.selectedTowerId !== null) {
+        const selected = engine.getTowerById(engine.selectedTowerId);
+        if (selected) {
+          if (selected.level < 3) {
+            engine.upgradeSelectedTower();
+          } else if (!selected.isParagon) {
+            engine.ascendSelectedTowerToParagon();
+          }
+          syncHud();
+        }
+      } else if ((e.key === 's' || e.key === 'S') && engine.selectedTowerId !== null) {
+        engine.upgradeSelectedTowerScepter();
+        syncHud();
+      } else if (e.key === 'Tab' && engine.selectedTowerId !== null && engine.towers.length > 0) {
+        e.preventDefault();
+        engine.cycleSelectedTower(e.shiftKey ? -1 : 1);
         syncHud();
       } else if ((e.key === 't' || e.key === 'T') && engine.selectedTowerId !== null) {
         engine.cycleSelectedTowerPriority();
@@ -774,6 +796,24 @@ export default function App() {
     engineRef.current!.upgradeSelectedTower();
     syncHud();
   }, [syncHud]);
+
+  const handleUpgradeScepter = useCallback(() => {
+    engineRef.current!.upgradeSelectedTowerScepter();
+    syncHud();
+  }, [syncHud]);
+
+  const handleRespecTalents = useCallback(() => {
+    engineRef.current!.respecSelectedTowerTalents();
+    syncHud();
+  }, [syncHud]);
+
+  const handleCycleTower = useCallback(
+    (direction: 1 | -1) => {
+      engineRef.current!.cycleSelectedTower(direction);
+      syncHud();
+    },
+    [syncHud],
+  );
 
   const handleEquipItem = useCallback(
     (itemId: ItemId) => {
@@ -1159,6 +1199,9 @@ export default function App() {
           onOpenSettings={handleOpenSettings}
           onOpenAnalytics={handleOpenAnalytics}
           onUpgradeTower={handleUpgradeTower}
+          onUpgradeScepter={handleUpgradeScepter}
+          onRespecTalents={handleRespecTalents}
+          onCycleTower={handleCycleTower}
           onSelectTalent={handleSelectTalent}
           onCastUltimate={handleCastUltimate}
           onToggleUltAutoCast={handleToggleUltAutoCast}

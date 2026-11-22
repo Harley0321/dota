@@ -1,3 +1,4 @@
+import { EXTRA_HERO_VISUALS, type ExtraHeroId } from './allHeroesData';
 import { getCreepSprite } from './creepSprites';
 import {
   GRID_COLS,
@@ -10,13 +11,14 @@ import {
 import { GameEngine } from './engine';
 import { paintDotaHero } from './heroSprites';
 import {
-  calculateTowerStats,
+  calculateHeroDps,
   canPlaceMazeBlocker,
   computeBoardViewport,
   isTileBuildable,
   type BoardViewport,
 } from './rules';
 import type {
+  ComputedTowerStats,
   Creep,
   GridCoord,
   MeleeSlash,
@@ -339,11 +341,11 @@ export function renderBattlefield(
           ctx.setLineDash([]);
 
           ctx.save();
-          ctx.globalAlpha = 0.66;
-          ctx.translate(cx, cy - vp.tileSize * 0.04);
+          ctx.globalAlpha = 0.72;
+          ctx.translate(cx, cy - vp.tileSize * 0.11);
           paintDotaHero(ctx, {
             heroId: engine.selectedBuildHero,
-            u: vp.tileSize * 0.4,
+            u: vp.tileSize * 0.56,
             recoil: 0,
             level: 1,
             timeSec,
@@ -351,28 +353,64 @@ export function renderBattlefield(
             aimAngle: 0,
           });
           ctx.restore();
+
+          // Preview Duo Synergies that will activate with nearby deployed heroes
+          const previewSynergies: string[] = [];
+          for (const syn of HERO_SYNERGIES) {
+            const [hA, hB] = syn.heroes;
+            if (hA !== engine.selectedBuildHero && hB !== engine.selectedBuildHero) continue;
+            const partnerId = hA === engine.selectedBuildHero ? hB : hA;
+            for (const ally of engine.towers) {
+              if (ally.heroId !== partnerId) continue;
+              if (Math.hypot(ally.col - col, ally.row - row) <= syn.radius) {
+                if (!previewSynergies.includes(syn.name)) {
+                  previewSynergies.push(syn.name);
+                }
+                const ax = vp.offsetX + (ally.col + 0.5) * vp.tileSize;
+                const ay = vp.offsetY + (ally.row + 0.5) * vp.tileSize;
+                ctx.save();
+                ctx.strokeStyle = syn.accentColor;
+                ctx.lineWidth = 2.2;
+                ctx.setLineDash([5, 4]);
+                ctx.lineDashOffset = -timeSec * 16;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(ax, ay);
+                ctx.stroke();
+                ctx.restore();
+              }
+            }
+          }
+          if (previewSynergies.length > 0) {
+            ctx.save();
+            const label = `Duo: ${previewSynergies.join(' + ')}`;
+            ctx.font = `700 ${Math.max(10, Math.round(vp.tileSize * 0.21))}px ui-sans-serif, system-ui, sans-serif`;
+            const tw = ctx.measureText(label).width + 12;
+            const bx = cx - tw / 2;
+            const by = Math.max(4, cy - vp.tileSize * 0.86);
+            ctx.fillStyle = 'rgba(10, 15, 26, 0.92)';
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, tw, 18, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fde68a';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, cx, by + 9.5);
+            ctx.restore();
+          }
         }
       }
     }
   }
 
-  // Hovered existing tower subtle range preview (when not selected or targeting spell)
+  // Hovered existing tower subtle range preview (O(1) spatial lookup)
   if (engine.phase === 'playing' && engine.hoveredTile && !engine.targetingSpell) {
-    const hoveredTower = engine.towers.find(
-      (t) =>
-        t.col === engine.hoveredTile!.col &&
-        t.row === engine.hoveredTile!.row &&
-        t.id !== engine.selectedTowerId,
-    );
-    if (hoveredTower) {
-      const stats = calculateTowerStats(
-        HERO_BY_ID[hoveredTower.heroId],
-        hoveredTower.level,
-        hoveredTower.items,
-        engine.glyphActiveTimer > 0,
-        mastery,
-        engine.buildTowerStatsContext(hoveredTower),
-      );
+    const hoveredTower = engine.getTowerAtTile(engine.hoveredTile.col, engine.hoveredTile.row);
+    if (hoveredTower && hoveredTower.id !== engine.selectedTowerId) {
+      const stats = engine.getTowerStats(hoveredTower);
       const hx = vp.offsetX + (hoveredTower.col + 0.5) * vp.tileSize;
       const hy = vp.offsetY + (hoveredTower.row + 0.5) * vp.tileSize;
       ctx.beginPath();
@@ -385,28 +423,20 @@ export function renderBattlefield(
     }
   }
 
-  // Draw Duo Synergy Links between allied Heroes in range
-  if (engine.towers.length >= 2) {
+  // Draw Precomputed Duo Synergy Links between allied Heroes in range
+  if (engine.activeSynergyLinks.length > 0) {
     ctx.save();
-    for (const syn of HERO_SYNERGIES) {
-      const [hA, hB] = syn.heroes;
-      const aList = engine.towers.filter((t) => t.heroId === hA);
-      const bList = engine.towers.filter((t) => t.heroId === hB);
-      for (const ta of aList) {
-        for (const tb of bList) {
-          if (Math.hypot(ta.col - tb.col, ta.row - tb.row) <= syn.radius) {
-            ctx.strokeStyle = syn.accentColor;
-            ctx.globalAlpha = 0.38;
-            ctx.lineWidth = 1.8;
-            ctx.setLineDash([5, 5]);
-            ctx.lineDashOffset = -timeSec * 14;
-            ctx.beginPath();
-            ctx.moveTo(vp.offsetX + (ta.col + 0.5) * vp.tileSize, vp.offsetY + (ta.row + 0.5) * vp.tileSize);
-            ctx.lineTo(vp.offsetX + (tb.col + 0.5) * vp.tileSize, vp.offsetY + (tb.row + 0.5) * vp.tileSize);
-            ctx.stroke();
-          }
-        }
-      }
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 5]);
+    ctx.lineDashOffset = -timeSec * 14;
+    ctx.globalAlpha = 0.38;
+    for (let i = 0; i < engine.activeSynergyLinks.length; i++) {
+      const link = engine.activeSynergyLinks[i];
+      ctx.strokeStyle = link.color;
+      ctx.beginPath();
+      ctx.moveTo(vp.offsetX + (link.aCol + 0.5) * vp.tileSize, vp.offsetY + (link.aRow + 0.5) * vp.tileSize);
+      ctx.lineTo(vp.offsetX + (link.bCol + 0.5) * vp.tileSize, vp.offsetY + (link.bRow + 0.5) * vp.tileSize);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -415,21 +445,14 @@ export function renderBattlefield(
   if (engine.selectedTowerId !== null) {
     const sel = engine.getTowerById(engine.selectedTowerId);
     if (sel) {
-      const stats = calculateTowerStats(
-        HERO_BY_ID[sel.heroId],
-        sel.level,
-        sel.items,
-        engine.glyphActiveTimer > 0,
-        mastery,
-        engine.buildTowerStatsContext(sel),
-      );
+      const stats = engine.getTowerStats(sel);
       const cx = vp.offsetX + (sel.col + 0.5) * vp.tileSize;
       const cy = vp.offsetY + (sel.row + 0.5) * vp.tileSize;
       ctx.beginPath();
       ctx.arc(cx, cy, stats.range * vp.tileSize, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.08)';
+      ctx.fillStyle = sel.hasScepter ? 'rgba(96, 165, 250, 0.08)' : 'rgba(250, 204, 21, 0.08)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.strokeStyle = sel.hasScepter ? 'rgba(96, 165, 250, 0.78)' : 'rgba(250, 204, 21, 0.72)';
       ctx.lineWidth = 1.75;
       ctx.stroke();
 
@@ -464,16 +487,21 @@ export function renderBattlefield(
 
   const glyphOn = engine.glyphActiveTimer > 0;
   // Draw Towers
+  let hoveredTowerReadout: { tower: Tower; dps: number } | null = null;
   for (let i = 0; i < engine.towers.length; i++) {
     const tower = engine.towers[i];
-    const towerStats = calculateTowerStats(
-      HERO_BY_ID[tower.heroId],
-      tower.level,
-      tower.items,
-      glyphOn,
-      mastery,
-      engine.buildTowerStatsContext(tower),
-    );
+    const towerStats = engine.getTowerStats(tower);
+    if (
+      engine.phase === 'playing' &&
+      engine.hoveredTile &&
+      !engine.targetingSpell &&
+      !engine.selectedBuildHero &&
+      tower.col === engine.hoveredTile.col &&
+      tower.row === engine.hoveredTile.row &&
+      tower.id !== engine.selectedTowerId
+    ) {
+      hoveredTowerReadout = { tower, dps: calculateHeroDps(towerStats) };
+    }
     drawTower(
       ctx,
       vp,
@@ -484,6 +512,35 @@ export function renderBattlefield(
       timeSec,
       portraitCache,
     );
+  }
+
+  // Crisp floating readout above hovered unselected hero tower
+  if (hoveredTowerReadout) {
+    const { tower, dps } = hoveredTowerReadout;
+    const hero = HERO_BY_ID[tower.heroId];
+    const hx = vp.offsetX + (tower.col + 0.5) * vp.tileSize;
+    const hy = vp.offsetY + (tower.row + 0.5) * vp.tileSize;
+    const tierTag = tower.isParagon ? 'Paragon' : `Lv${tower.level}`;
+    const label = `${hero.name} · ${tierTag} · ${dps} DPS`;
+    ctx.save();
+    ctx.font = `700 ${Math.max(10, Math.round(vp.tileSize * 0.21))}px ui-sans-serif, system-ui, sans-serif`;
+    const padX = 8;
+    const boxW = ctx.measureText(label).width + padX * 2;
+    const boxH = 20;
+    const bx = Math.max(4, Math.min(vp.boardWidth - boxW - 4, hx - boxW / 2));
+    const by = Math.max(4, hy - vp.tileSize * 0.88);
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.94)';
+    ctx.strokeStyle = tower.isParagon ? '#e879f9' : '#fbbf24';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 0.5);
+    ctx.restore();
   }
 
   // Draw Radiant Vanguard Guardians
@@ -810,7 +867,7 @@ function drawTower(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
   tower: Tower,
-  stats: ReturnType<typeof calculateTowerStats>,
+  stats: ComputedTowerStats,
   isSelected: boolean,
   glyphActive: boolean,
   timeSec: number,
@@ -819,8 +876,8 @@ function drawTower(
   const hero = HERO_BY_ID[tower.heroId];
   const cx = vp.offsetX + (tower.col + 0.5) * vp.tileSize;
   const cy = vp.offsetY + (tower.row + 0.5) * vp.tileSize;
-  const radius = vp.tileSize * 0.43;
-  const lungeOffset = tower.recoil * vp.tileSize * 0.08;
+  const radius = vp.tileSize * 0.47;
+  const lungeOffset = tower.recoil * vp.tileSize * 0.1;
   const rx = cx + Math.cos(tower.angle) * lungeOffset;
   const ry = cy + Math.sin(tower.angle) * lungeOffset;
 
@@ -912,81 +969,226 @@ function drawTower(
 
   // Ground shadow
   ctx.beginPath();
-  ctx.ellipse(cx, cy + radius * 0.34, radius * 0.96, radius * 0.72, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.ellipse(cx, cy + radius * 0.36, radius * 1.0, radius * 0.74, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
   ctx.fill();
 
-  // Ornate Radiant rune pedestal beneath the hero
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
-  const pedGrad = ctx.createRadialGradient(
-    cx - radius * 0.18,
-    cy - radius * 0.22,
-    radius * 0.1,
-    cx,
-    cy,
-    radius * 0.92,
-  );
-  pedGrad.addColorStop(0, '#1e2c44');
-  pedGrad.addColorStop(1, '#0b1220');
-  ctx.fillStyle = pedGrad;
-  ctx.fill();
-  ctx.strokeStyle =
-    tower.level === 3
+  // Primary Attribute crest color on outer Dota 2 pedestal ring
+  const attrColor =
+    hero.primaryAttribute === 'strength'
+      ? '#ef4444'
+      : hero.primaryAttribute === 'agility'
+        ? '#10b981'
+        : hero.primaryAttribute === 'universal'
+          ? '#f59e0b'
+          : '#38bdf8';
+
+  const tierStrokeColor = tower.isParagon
+    ? '#e879f9'
+    : tower.level === 3
       ? '#fbbf24'
       : tower.level === 2
         ? '#cbd5e1'
-        : hero.accentColor;
-  ctx.lineWidth = tower.level >= 2 ? 2.4 : 1.8;
-  ctx.stroke();
+        : attrColor;
+
+  // Distinct Dota 2 Tower Pedestal Architecture per Tier:
+  // Lv1 = Circular Stone Outpost | Lv2 = Octagonal Steel Bastion + 4 Pylons
+  // Lv3 = Octagonal Golden Radiant Sanctum + 6 Obelisks | Paragon = Cosmic Ancient Citadel
+  const drawOctagonPath = (r: number, rotOffset = Math.PI / 8) => {
+    ctx.beginPath();
+    for (let s = 0; s < 8; s++) {
+      const a = rotOffset + (s * Math.PI) / 4;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  };
+
+  if (tower.level === 1 && !tower.isParagon) {
+    // Tier I: Carved circular Outpost stone pad
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.93, 0, Math.PI * 2);
+    const pedGrad = ctx.createRadialGradient(
+      cx - radius * 0.18,
+      cy - radius * 0.22,
+      radius * 0.1,
+      cx,
+      cy,
+      radius * 0.93,
+    );
+    pedGrad.addColorStop(0, '#202f49');
+    pedGrad.addColorStop(1, '#09101c');
+    ctx.fillStyle = pedGrad;
+    ctx.fill();
+    ctx.strokeStyle = tierStrokeColor;
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+  } else {
+    // Tier II / III / Paragon: Faceted Octagonal Bastion / Sanctum / Citadel plinth
+    const outerR = tower.isParagon
+      ? radius * 1.03
+      : tower.level === 3
+        ? radius * 0.99
+        : radius * 0.96;
+    drawOctagonPath(outerR);
+    const pedGrad = ctx.createRadialGradient(
+      cx - radius * 0.16,
+      cy - radius * 0.2,
+      radius * 0.08,
+      cx,
+      cy,
+      outerR,
+    );
+    if (tower.isParagon) {
+      pedGrad.addColorStop(0, '#3b1c5a');
+      pedGrad.addColorStop(0.6, '#1c1238');
+      pedGrad.addColorStop(1, '#090716');
+    } else if (tower.level === 3) {
+      pedGrad.addColorStop(0, '#3e3015');
+      pedGrad.addColorStop(0.6, '#1b2236');
+      pedGrad.addColorStop(1, '#090f1b');
+    } else {
+      pedGrad.addColorStop(0, '#2a3d5c');
+      pedGrad.addColorStop(1, '#0a1220');
+    }
+    ctx.fillStyle = pedGrad;
+    ctx.fill();
+    ctx.strokeStyle = tierStrokeColor;
+    ctx.lineWidth = tower.isParagon ? 2.8 : 2.5;
+    ctx.stroke();
+
+    // Inner beveled stone step
+    drawOctagonPath(outerR * 0.82);
+    ctx.strokeStyle =
+      tower.isParagon
+        ? 'rgba(240, 171, 252, 0.45)'
+        : tower.level === 3
+          ? 'rgba(253, 224, 71, 0.45)'
+          : 'rgba(148, 163, 184, 0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Corner Rune Pylons / Radiant Obelisks (4 at Lv2, 6 at Lv3, 8 at Paragon)
+    const pylonCount = tower.isParagon ? 8 : tower.level === 3 ? 6 : 4;
+    const pylonAngles =
+      pylonCount === 4
+        ? [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]
+        : Array.from({ length: pylonCount }, (_, idx) => (idx * Math.PI * 2) / pylonCount - Math.PI / 2);
+
+    for (const a of pylonAngles) {
+      const px = cx + Math.cos(a) * (outerR * 0.92);
+      const py = cy + Math.sin(a) * (outerR * 0.92);
+      // Energy conduit on Lv3 & Paragon
+      if (tower.level >= 3 || tower.isParagon) {
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * radius * 0.56, cy + Math.sin(a) * radius * 0.56);
+        ctx.lineTo(px, py);
+        ctx.strokeStyle = tower.isParagon ? 'rgba(232, 121, 249, 0.5)' : 'rgba(251, 191, 36, 0.48)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      const pR = Math.max(2.3, vp.tileSize * (tower.level >= 3 || tower.isParagon ? 0.062 : 0.052));
+      ctx.beginPath();
+      ctx.arc(px, py, pR, 0, Math.PI * 2);
+      ctx.fillStyle = tower.isParagon ? '#f0abfc' : tower.level === 3 ? '#fde047' : attrColor;
+      ctx.fill();
+      ctx.strokeStyle = '#090d14';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
 
   // Level 3 ascended rotating Radiant rune halo
-  if (tower.level === 3) {
+  if (tower.level === 3 && !tower.isParagon) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(timeSec * 0.65);
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
-    ctx.lineWidth = 1.3;
-    ctx.setLineDash([4, 5]);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.62)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 5]);
     ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.03, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius * 1.07, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
   // Inner hero accent rune ring
   ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.74, 0, Math.PI * 2);
+  ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
   ctx.strokeStyle = hero.accentColor;
-  ctx.globalAlpha = 0.42;
-  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = tower.level >= 2 || tower.isParagon ? 0.62 : 0.46;
+  ctx.lineWidth = tower.level >= 2 || tower.isParagon ? 1.6 : 1.3;
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // Upright animated miniature Dota 2 hero character (faces target left/right, aims weapon, lunges on attack)
+  // Upright animated heroic Dota 2 character (standing tall over Rune pedestal, aiming weapon, lunging on attack)
   ctx.save();
-  ctx.translate(rx, ry - vp.tileSize * 0.04);
+  ctx.translate(rx, ry - vp.tileSize * 0.11);
   paintDotaHero(ctx, {
     heroId: tower.heroId,
-    u: vp.tileSize * 0.4,
+    u: vp.tileSize * 0.56,
     recoil: tower.recoil,
     level: tower.level,
     timeSec,
     glyphActive,
     aimAngle: tower.angle,
+    ultActive: tower.ultActiveTimer > 0,
+    isParagon: Boolean(tower.isParagon),
   });
   ctx.restore();
 
-  // Level stars along bottom edge of pedestal
+  // Level stars along bottom edge of pedestal + Tier emblem
+  const starR = Math.max(3, vp.tileSize * 0.065);
   for (let lvl = 0; lvl < tower.level; lvl++) {
-    const sx = cx + (lvl - (tower.level - 1) / 2) * (vp.tileSize * 0.18);
+    const sx = cx + (lvl - (tower.level - 1) / 2) * (vp.tileSize * 0.19);
     const sy = cy + radius * 0.94;
     ctx.beginPath();
-    ctx.arc(sx, sy, Math.max(2.8, vp.tileSize * 0.06), 0, Math.PI * 2);
-    ctx.fillStyle = '#fbbf24';
+    ctx.arc(sx, sy, starR, 0, Math.PI * 2);
+    ctx.fillStyle = tower.isParagon ? '#f0abfc' : '#fbbf24';
     ctx.fill();
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  // Unpicked Lv2 / Lv3 Talent Beacon at top-left of pedestal
+  const hasPendingTalent =
+    (tower.level >= 2 && tower.talentLv2 === null) ||
+    (tower.level >= 3 && tower.talentLv3 === null);
+  if (hasPendingTalent) {
+    const pulse = 1 + Math.sin(timeSec * 6.5) * 0.1;
+    const txBadge = cx - radius * 0.78;
+    const tyBadge = cy - radius * 0.74;
+    const badgeR = Math.max(5.8, vp.tileSize * 0.125) * pulse;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(txBadge, tyBadge, badgeR, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.strokeStyle = '#fef3c7';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#090d14';
+    ctx.font = `800 ${Math.max(7, Math.round(vp.tileSize * 0.15))}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('+T', txBadge, tyBadge + 0.5);
+    ctx.restore();
+  }
+
+  // Ultimate Ready indicator gem at bottom-left of pedestal
+  if (tower.ultCooldown <= 0 && tower.disabledTimer <= 0 && tower.ultActiveTimer <= 0) {
+    const uxBadge = cx - radius * 0.82;
+    const uyBadge = cy + radius * 0.56;
+    const ur = Math.max(3.1, vp.tileSize * 0.062);
+    ctx.beginPath();
+    ctx.arc(uxBadge, uyBadge, ur, 0, Math.PI * 2);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fill();
+    ctx.strokeStyle = '#082f49';
+    ctx.lineWidth = 1.1;
     ctx.stroke();
   }
 
@@ -1002,6 +1204,26 @@ function drawTower(
     ctx.lineWidth = 1.2;
     ctx.stroke();
   });
+
+  // Aghanim's Scepter sapphire-violet crest crystal at bottom-right of pedestal
+  if (tower.hasScepter) {
+    const sx = cx + radius * 0.78;
+    const sy = cy + radius * 0.62;
+    const sr = Math.max(4.4, vp.tileSize * 0.095);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - sr * 1.18);
+    ctx.lineTo(sx + sr * 0.85, sy);
+    ctx.lineTo(sx, sy + sr * 1.18);
+    ctx.lineTo(sx - sr * 0.85, sy);
+    ctx.closePath();
+    ctx.fillStyle = '#3b82f6';
+    ctx.fill();
+    ctx.strokeStyle = '#c4b5fd';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Roshan Tower Silence / Disarm lock indicator
   if (tower.disabledTimer > 0) {
@@ -1090,13 +1312,20 @@ function drawMeleeSlash(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (slash.heroId === 'storm_knight') {
-    // Sven Great Cleave: wide forward sweeping arc cone from Sven toward target
+  const weapon = EXTRA_HERO_VISUALS[slash.heroId as ExtraHeroId]?.weapon;
+
+  if (
+    slash.heroId === 'storm_knight' ||
+    weapon === 'axe' ||
+    weapon === 'greatsword' ||
+    weapon === 'spear'
+  ) {
+    // Wide forward sweeping cleave arc cone from Hero toward target
     const cleaveR = Math.max(ts * 0.72, slash.radius * ts * (0.62 + progress * 0.34));
     ctx.translate(hx, hy);
     ctx.rotate(slash.angle);
-    ctx.globalAlpha = ratio * 0.42;
-    ctx.fillStyle = slash.isCrit ? '#fb7185' : '#60a5fa';
+    ctx.globalAlpha = ratio * 0.4;
+    ctx.fillStyle = slash.isCrit ? '#fb7185' : slash.color;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, cleaveR, -0.78, 0.78);
@@ -1104,7 +1333,7 @@ function drawMeleeSlash(
     ctx.fill();
 
     ctx.globalAlpha = Math.min(1, ratio * 1.15);
-    ctx.strokeStyle = slash.isCrit ? '#fde047' : '#93c5fd';
+    ctx.strokeStyle = slash.isCrit ? '#fde047' : slash.color;
     ctx.lineWidth = Math.max(3, ts * 0.085 * ratio);
     ctx.beginPath();
     ctx.arc(0, 0, cleaveR, -0.76, 0.76);
@@ -1115,12 +1344,17 @@ function drawMeleeSlash(
     ctx.beginPath();
     ctx.arc(0, 0, cleaveR * 0.96, -0.64, 0.64);
     ctx.stroke();
-  } else if (slash.heroId === 'earthwarden') {
-    // Earthshaker Enchant Totem slam: radiating molten ground cracks right at impact
+  } else if (
+    slash.heroId === 'earthwarden' ||
+    weapon === 'hammer' ||
+    weapon === 'anchor' ||
+    weapon === 'flail'
+  ) {
+    // Heavy blunt slam: radiating shock fissures at impact
     const crackR = ts * (0.48 + progress * 0.55);
     ctx.translate(tx, ty);
     ctx.globalAlpha = Math.min(1, ratio * 1.2);
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = slash.heroId === 'earthwarden' ? '#f59e0b' : slash.color;
     ctx.lineWidth = Math.max(2.4, ts * 0.07 * ratio);
     for (let k = 0; k < 5; k++) {
       const a = slash.angle + ((k - 2) * Math.PI) / 5;
@@ -1130,17 +1364,17 @@ function drawMeleeSlash(
       ctx.lineTo(Math.cos(a + 0.16) * crackR, Math.sin(a + 0.16) * crackR);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.5)';
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.45)';
     ctx.beginPath();
     ctx.arc(0, 0, ts * 0.24 * ratio, 0, Math.PI * 2);
     ctx.fill();
-  } else if (slash.heroId === 'juggernaut') {
-    // Juggernaut Blade Dance: crisp curving katana slash right across the target
+  } else if (slash.heroId === 'juggernaut' || weapon === 'sword') {
+    // Crisp curving katana/blade arc across the target
     const r = ts * (0.42 + progress * 0.18);
     ctx.translate(tx, ty);
     ctx.rotate(slash.angle);
     ctx.globalAlpha = Math.min(1, ratio * 1.2);
-    ctx.strokeStyle = slash.isCrit ? '#fde047' : '#fb7185';
+    ctx.strokeStyle = slash.isCrit ? '#fde047' : slash.color;
     ctx.lineWidth = Math.max(3, ts * (slash.isCrit ? 0.1 : 0.075) * ratio);
     ctx.beginPath();
     ctx.arc(-r * 0.45, 0, r * 1.15, -0.92, 0.92);
@@ -1152,14 +1386,14 @@ function drawMeleeSlash(
     ctx.arc(-r * 0.35, 0, r * 1.12, -0.75, 0.75);
     ctx.stroke();
   } else {
-    // Phantom Assassin Coup de Grace: lethal instant phantom blade flash (crimson X-slash on crit)
+    // Dual Blades / Claws / Scythe / Phantom Assassin: lethal phantom X-slash on crit or swift diagonal cut
     const arm = ts * (slash.isCrit ? 0.58 : 0.38) * (0.85 + progress * 0.3);
     ctx.translate(tx, ty);
     ctx.rotate(slash.angle);
     ctx.globalAlpha = Math.min(1, ratio * 1.25);
 
     if (slash.isCrit) {
-      ctx.strokeStyle = '#ef4444';
+      ctx.strokeStyle = slash.heroId === 'phantom_assassin' ? '#ef4444' : slash.color;
       ctx.lineWidth = Math.max(3.5, ts * 0.1 * ratio);
       ctx.beginPath();
       ctx.moveTo(-arm, -arm * 0.75);
@@ -1177,14 +1411,14 @@ function drawMeleeSlash(
       ctx.lineTo(arm * 0.85, -arm * 0.64);
       ctx.stroke();
     } else {
-      ctx.strokeStyle = '#2dd4bf';
+      ctx.strokeStyle = slash.heroId === 'phantom_assassin' ? '#2dd4bf' : slash.color;
       ctx.lineWidth = Math.max(2.6, ts * 0.072 * ratio);
       ctx.beginPath();
       ctx.moveTo(-arm * 0.85, -arm * 0.45);
       ctx.lineTo(arm * 0.85, arm * 0.45);
       ctx.stroke();
 
-      ctx.strokeStyle = '#ccfbf1';
+      ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = Math.max(1.2, ts * 0.032 * ratio);
       ctx.beginPath();
       ctx.moveTo(-arm * 0.72, -arm * 0.38);
@@ -1207,14 +1441,15 @@ function drawProjectile(
   const angle = Math.atan2(p.lastTargetY - p.y, p.lastTargetX - p.x);
   const scale = p.isCrit ? 1.25 : 1;
   const r = Math.max(3.2, vp.tileSize * 0.11 * scale);
+  const weapon = EXTRA_HERO_VISUALS[p.heroId as ExtraHeroId]?.weapon;
 
   ctx.save();
   ctx.translate(px, py);
 
-  if (p.heroId === 'frost_ranger') {
-    // Sleek cyan Frost Arrow aligned with flight angle
+  if (p.heroId === 'frost_ranger' || weapon === 'bow' || weapon === 'spear') {
+    // Sleek Arrow / Spear aligned with flight angle
     ctx.rotate(angle);
-    ctx.strokeStyle = '#cffafe';
+    ctx.strokeStyle = '#e0f2fe';
     ctx.lineWidth = Math.max(1.8, r * 0.42);
     ctx.beginPath();
     ctx.moveTo(-r * 1.6, 0);
@@ -1227,15 +1462,17 @@ function drawProjectile(
     ctx.lineTo(r * 0.55, r * 0.6);
     ctx.closePath();
     ctx.fill();
-  } else if (p.heroId === 'sniper') {
-    // High-velocity golden tracer bullet with long muzzle streak
+  } else if (p.heroId === 'sniper' || weapon === 'rifle') {
+    // High-velocity tracer round with long muzzle streak
     ctx.rotate(angle);
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
+    ctx.strokeStyle = p.color;
+    ctx.globalAlpha = 0.65;
     ctx.lineWidth = Math.max(2, r * 0.52);
     ctx.beginPath();
     ctx.moveTo(-r * 2.8, 0);
     ctx.lineTo(0, 0);
     ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
     ctx.ellipse(r * 0.45, 0, r * 0.95, r * 0.42, 0, 0, Math.PI * 2);
@@ -1265,26 +1502,39 @@ function drawProjectile(
     ctx.lineTo(r * 0.4, -r * 0.25);
     ctx.lineTo(r * 1.5, r * 0.1);
     ctx.stroke();
-  } else if (p.heroId === 'invoker' || p.heroId === 'flame_weaver') {
-    // Glowing solar/chaos meteor fireball with ember trail
+  } else if (
+    p.heroId === 'invoker' ||
+    p.heroId === 'flame_weaver' ||
+    weapon === 'staff' ||
+    weapon === 'orb' ||
+    weapon === 'lute'
+  ) {
+    // Glowing arcane energy orb with comet tail
     ctx.rotate(angle);
-    ctx.fillStyle = p.heroId === 'invoker' ? 'rgba(168, 85, 247, 0.45)' : 'rgba(249, 115, 22, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.6, 0, r * 1.55, r * 0.85, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = 0.42;
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.0, 0, Math.PI * 2);
+    ctx.ellipse(-r * 0.65, 0, r * 1.55, r * 0.82, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#fef3c7';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(r * 0.2, 0, r * 0.45, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(r * 0.2, 0, r * 0.42, 0, Math.PI * 2);
     ctx.fill();
   } else {
+    // Spinning glaive / throwing blade / projectile bolt
+    ctx.rotate(timeSec * 12 + p.id);
     ctx.fillStyle = p.color;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 1.25, r * 0.62, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
   }
 
   ctx.restore();

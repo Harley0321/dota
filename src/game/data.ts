@@ -1,3 +1,4 @@
+import { EXTRA_HERO_LIST } from './allHeroesData';
 import {
   DEFAULT_STAGE_ID,
   getNextStageId,
@@ -51,6 +52,8 @@ export const VANGUARD_COOLDOWN = 20;
 export const VANGUARD_COST = 40;
 export const BARRICADE_COST = 25;
 export const PARAGON_COST = 360;
+export const AGHANIM_SCEPTER_COST = 240;
+export const TALENT_RESPEC_COST = 45;
 export const CARAVAN_COST = 110;
 export const CARAVAN_INCOME_PER_STACK = 22;
 export const MAX_CARAVAN_STACKS = 4;
@@ -331,20 +334,12 @@ export const HERO_LIST: HeroDef[] = [
     portraitSrc: '/src/assets/images/hero_invoker_official.png',
     abilityHint: 'Ranged (600) · Quas·Wex·Exort Chaos Meteor piercing 50% armor & 1.45x shields',
   },
+  ...EXTRA_HERO_LIST,
 ];
 
-export const HERO_BY_ID: Record<HeroId, HeroDef> = {
-  storm_knight: HERO_LIST[0],
-  flame_weaver: HERO_LIST[1],
-  frost_ranger: HERO_LIST[2],
-  earthwarden: HERO_LIST[3],
-  juggernaut: HERO_LIST[4],
-  crystal_maiden: HERO_LIST[5],
-  sniper: HERO_LIST[6],
-  zeus: HERO_LIST[7],
-  phantom_assassin: HERO_LIST[8],
-  invoker: HERO_LIST[9],
-};
+export const HERO_BY_ID: Record<HeroId, HeroDef> = Object.fromEntries(
+  HERO_LIST.map((hero) => [hero.id, hero]),
+) as Record<HeroId, HeroDef>;
 
 export const SHOP_ITEM_LIST: ItemDef[] = [
   {

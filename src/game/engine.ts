@@ -8,6 +8,7 @@ import {
   type UnlockedAchievementMap,
 } from './achievements';
 import {
+  AGHANIM_SCEPTER_COST,
   BARRICADE_COST,
   CARAVAN_COST,
   CARAVAN_INCOME_PER_STACK,
@@ -21,6 +22,7 @@ import {
   GRID_ROWS,
   HERO_BY_ID,
   HERO_RELOCATE_COST,
+  HERO_SYNERGIES,
   HERO_TALENT_TREES,
   HERO_ULTIMATES,
   INITIAL_ANCIENT_HP,
@@ -37,6 +39,7 @@ import {
   RUNE_META,
   SPELL_BY_ID,
   STAGE_BY_ID,
+  TALENT_RESPEC_COST,
   TOTAL_WAVES,
   TREE_CHOP_COST,
   VANGUARD_COOLDOWN,
@@ -52,6 +55,7 @@ import {
   canAscendToParagon,
   canPlaceMazeBlocker,
   checkOutcome,
+  computeAttributeResonanceCounts,
   computeEarnedStars,
   computeHeroSynergies,
   computeMasteryBonuses,
@@ -77,6 +81,7 @@ import {
   type TowerStatsContext,
 } from './rules';
 import type {
+  ActiveSynergyLink,
   AudioSettings,
   ChallengeMutatorId,
   ComputedTowerStats,
@@ -91,6 +96,7 @@ import type {
   HeroDef,
   HeroId,
   HeroLevelUpNotice,
+  HeroPrimaryAttribute,
   HeroSynergyDef,
   HudMvpHero,
   HudSnapshot,
@@ -341,9 +347,18 @@ export class GameEngine {
   public bossArmorShred = 0;
   public totalEarnedGold = 0;
 
+  public activeSynergyLinks: ActiveSynergyLink[] = [];
+  public attributeResonanceCounts: Record<HeroPrimaryAttribute, number> = {
+    strength: 0,
+    agility: 0,
+    intelligence: 0,
+    universal: 0,
+  };
+
   private activeStage: StageDef = STAGE_BY_ID[DEFAULT_STAGE_ID];
   private effectiveGridCache: TileKind[][] | null = null;
   private effectiveLanesCache: GridCoord[][] | null = null;
+  private masteryBonusesCache: MasteryBonuses | null = null;
   private towerSynergies = new Map<number, HeroSynergyDef[]>();
   private blockedCreepIds = new Set<number>();
   private roshanDropToggle = false;
@@ -356,8 +371,10 @@ export class GameEngine {
   private particleCursor = 0;
   private creepById = new Map<number, Creep>();
   private towerById = new Map<number, Tower>();
+  private towerByCoord = new Map<string, Tower>();
   private livingCreepsBuffer: Creep[] = [];
   private chainHitIds = new Set<number>();
+  private sharedStatsContext: TowerStatsContext = {};
 
   constructor() {
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
@@ -594,28 +611,87 @@ export class GameEngine {
 
   public refreshSynergies() {
     this.towerSynergies = computeHeroSynergies(this.towers);
+    this.attributeResonanceCounts = computeAttributeResonanceCounts(this.towers);
+    const links: ActiveSynergyLink[] = [];
     for (const t of this.towers) {
       t.activeSynergies = (this.towerSynergies.get(t.id) ?? []).map((s) => s.id);
     }
+    for (const syn of HERO_SYNERGIES) {
+      const [hA, hB] = syn.heroes;
+      const radSq = syn.radius * syn.radius;
+      for (let i = 0; i < this.towers.length; i++) {
+        const t1 = this.towers[i];
+        if (t1.heroId !== hA) continue;
+        for (let j = 0; j < this.towers.length; j++) {
+          const t2 = this.towers[j];
+          if (t2.heroId !== hB) continue;
+          const dx = t2.col - t1.col;
+          const dy = t2.row - t1.row;
+          if (dx * dx + dy * dy <= radSq) {
+            links.push({
+              aCol: t1.col,
+              aRow: t1.row,
+              bCol: t2.col,
+              bRow: t2.row,
+              color: syn.accentColor,
+              name: syn.name,
+            });
+          }
+        }
+      }
+    }
+    this.activeSynergyLinks = links;
+  }
+
+  private rebuildTowerSpatialIndex() {
+    this.towerByCoord.clear();
+    for (let i = 0; i < this.towers.length; i++) {
+      const t = this.towers[i];
+      this.towerByCoord.set(`${t.col},${t.row}`, t);
+    }
+  }
+
+  public getTowerAtTile(col: number, row: number): Tower | null {
+    return this.towerByCoord.get(`${col},${row}`) ?? null;
   }
 
   public getTowerSynergies(towerId: number): HeroSynergyDef[] {
     return this.towerSynergies.get(towerId) ?? [];
   }
 
+  private fillTowerStatsContext(tower: Tower, target: TowerStatsContext): TowerStatsContext {
+    const hero = HERO_BY_ID[tower.heroId];
+    target.talentLv2 = tower.talentLv2;
+    target.talentLv3 = tower.talentLv3;
+    target.synergies = this.towerSynergies.get(tower.id);
+    target.perks = this.activePerks;
+    target.doubleDamageActive = this.activeRuneBuffs.doubleDamage > 0;
+    target.hasteRuneActive = this.activeRuneBuffs.haste > 0;
+    target.arcaneRuneActive = this.activeRuneBuffs.arcane > 0;
+    target.isNightTime = this.isNightActive();
+    target.godStrengthActive =
+      HERO_ULTIMATES[tower.heroId].duration > 0 && tower.ultActiveTimer > 0;
+    target.isParagon = Boolean(tower.isParagon);
+    target.hasScepter = Boolean(tower.hasScepter);
+    target.attributeResonanceCount = hero
+      ? this.attributeResonanceCounts[hero.primaryAttribute]
+      : 0;
+    return target;
+  }
+
   public buildTowerStatsContext(tower: Tower): TowerStatsContext {
-    return {
-      talentLv2: tower.talentLv2,
-      talentLv3: tower.talentLv3,
-      synergies: this.towerSynergies.get(tower.id),
-      perks: this.activePerks,
-      doubleDamageActive: this.activeRuneBuffs.doubleDamage > 0,
-      hasteRuneActive: this.activeRuneBuffs.haste > 0,
-      arcaneRuneActive: this.activeRuneBuffs.arcane > 0,
-      isNightTime: this.isNightActive(),
-      godStrengthActive: tower.heroId === 'storm_knight' && tower.ultActiveTimer > 0,
-      isParagon: Boolean(tower.isParagon),
-    };
+    return this.fillTowerStatsContext(tower, {});
+  }
+
+  public getTowerStats(tower: Tower): ComputedTowerStats {
+    return calculateTowerStats(
+      HERO_BY_ID[tower.heroId],
+      tower.level,
+      tower.items,
+      this.glyphActiveTimer > 0,
+      this.getMasteryBonuses(),
+      this.fillTowerStatsContext(tower, this.sharedStatsContext),
+    );
   }
 
   private repathActiveCreeps() {
@@ -653,7 +729,13 @@ export class GameEngine {
   }
 
   public getMasteryBonuses(): MasteryBonuses {
-    return computeMasteryBonuses(this.masteryRanks, this.isMasteryActive());
+    if (!this.masteryBonusesCache) {
+      this.masteryBonusesCache = computeMasteryBonuses(
+        this.masteryRanks,
+        this.isMasteryActive(),
+      );
+    }
+    return this.masteryBonusesCache;
   }
 
   public getTowerById(id: number | null): Tower | null {
@@ -688,6 +770,7 @@ export class GameEngine {
   public setGameMode(modeId: GameModeId, restartImmediately?: boolean): GameModeId {
     if (!VALID_MODES.has(modeId)) return this.gameMode;
     this.gameMode = modeId;
+    this.masteryBonusesCache = null;
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(GAME_MODE_KEY, modeId);
@@ -756,6 +839,7 @@ export class GameEngine {
     }
     this.masteryShards -= def.costPerRank;
     this.masteryRanks[nodeId] = current + 1;
+    this.masteryBonusesCache = null;
     this.persistMastery();
     gameAudio.playUpgrade();
     this.setStatus(
@@ -775,6 +859,7 @@ export class GameEngine {
     }
     if (refunded > 0) {
       this.masteryShards += refunded;
+      this.masteryBonusesCache = null;
       this.persistMastery();
       gameAudio.playGold();
       this.setStatus(`Mastery Reset · Refunded ${refunded} Shards.`, 2.2);
@@ -783,6 +868,7 @@ export class GameEngine {
   }
 
   public resetMatch(startImmediately: boolean) {
+    this.masteryBonusesCache = null;
     const mode = this.getMode();
     const mastery = this.getMasteryBonuses();
     let startingGold = mode.startingGold + mastery.startingGoldBonus;
@@ -855,6 +941,7 @@ export class GameEngine {
     this.tacticalPings = [];
     this.creepById.clear();
     this.towerById.clear();
+    this.towerByCoord.clear();
     this.blockedCreepIds.clear();
     this.livingCreepsBuffer.length = 0;
     this.livingCreepCount = 0;
@@ -1268,7 +1355,7 @@ export class GameEngine {
     }
 
     // Priority 8: Item Transfer onto target Hero or Select Existing Hero
-    const existing = this.towers.find((t) => t.col === col && t.row === row);
+    const existing = this.getTowerAtTile(col, row);
     if (this.transferringItemSlot !== null) {
       if (existing && existing.id !== this.transferringItemSlot.towerId) {
         this.completeItemTransfer(existing.id);
@@ -1321,7 +1408,7 @@ export class GameEngine {
           break;
         }
       }
-      const hasTower = this.towers.some((t) => t.col === col && t.row === row);
+      const hasTower = this.getTowerAtTile(col, row) !== null;
       if (nearCreep || tileKind === 'spawn') {
         kind = 'danger';
       } else if (hasTower || tileKind === 'ancient') {
@@ -1435,6 +1522,7 @@ export class GameEngine {
     };
     this.towers.push(tower);
     this.towerById.set(tower.id, tower);
+    this.towerByCoord.set(`${col},${row}`, tower);
     this.selectedTowerId = null;
     this.refreshSynergies();
     if (this.isOpenMazing()) {
@@ -1541,6 +1629,87 @@ export class GameEngine {
     return true;
   }
 
+  public upgradeSelectedTowerScepter(): boolean {
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower) return false;
+    const hero = HERO_BY_ID[tower.heroId];
+    if (tower.hasScepter) {
+      this.setStatus(`${hero.name} already wields Aghanim's Scepter.`);
+      return false;
+    }
+    if (!canAfford(this.gold, AGHANIM_SCEPTER_COST)) {
+      this.setStatus(`Need ${AGHANIM_SCEPTER_COST}g to forge Aghanim's Scepter.`);
+      return false;
+    }
+    this.gold -= AGHANIM_SCEPTER_COST;
+    tower.hasScepter = true;
+    tower.goldInvested += AGHANIM_SCEPTER_COST;
+    const cx = tower.col + 0.5;
+    const cy = tower.row + 0.5;
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 0.2,
+      maxRadius: 1.45,
+      color: '#60a5fa',
+      life: 0.48,
+      maxLife: 0.48,
+    });
+    this.emitParticles(cx, cy, '#818cf8', 24, 3.0);
+    this.pushFloatingText({
+      x: cx,
+      y: cy - 0.48,
+      vy: -1.0,
+      text: "AGHANIM'S SCEPTER!",
+      color: '#93c5fd',
+      kind: 'spell',
+      life: 1.05,
+      maxLife: 1.05,
+      scale: 1.04,
+    });
+    gameAudio.playLevelUp(3);
+    this.setStatus(
+      `Aghanim's Scepter forged on ${hero.name} (+24% DMG, +18% SPD, +0.45 RNG, Ultimate Empowered)!`,
+      2.6,
+    );
+    return true;
+  }
+
+  public respecSelectedTowerTalents(): boolean {
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower) return false;
+    if (tower.talentLv2 === null && tower.talentLv3 === null) {
+      this.setStatus('No learned talents to reset on this hero.');
+      return false;
+    }
+    if (!canAfford(this.gold, TALENT_RESPEC_COST)) {
+      this.setStatus(`Need ${TALENT_RESPEC_COST}g to respec talents.`);
+      return false;
+    }
+    this.gold -= TALENT_RESPEC_COST;
+    tower.talentLv2 = null;
+    tower.talentLv3 = null;
+    this.emitParticles(tower.col + 0.5, tower.row + 0.5, '#38bdf8', 14, 2.2);
+    gameAudio.playUpgrade();
+    this.setStatus(`${HERO_BY_ID[tower.heroId].name} talents reset — choose new branches!`, 2.2);
+    return true;
+  }
+
+  public cycleSelectedTower(direction: 1 | -1 = 1): Tower | null {
+    if (this.towers.length === 0) return null;
+    const currentIdx = this.towers.findIndex((t) => t.id === this.selectedTowerId);
+    const nextIdx =
+      currentIdx === -1
+        ? direction > 0
+          ? 0
+          : this.towers.length - 1
+        : (currentIdx + direction + this.towers.length) % this.towers.length;
+    const target = this.towers[nextIdx];
+    if (!target) return null;
+    this.selectTower(target.id);
+    return target;
+  }
+
   public toggleTowerUltAutoCast(towerId: number): boolean {
     const tower = this.getTowerById(towerId);
     if (!tower) return false;
@@ -1598,143 +1767,182 @@ export class GameEngine {
     });
     this.emitParticles(tx, ty, ult.accentColor, 20, 3.0);
 
-    if (tower.heroId === 'storm_knight') {
-      tower.ultActiveTimer = ult.duration;
+    const effectKind =
+      ult.effectKind ??
+      (
+        {
+          storm_knight: 'rage_buff',
+          flame_weaver: 'multi_burst',
+          frost_ranger: 'frost_volley',
+          earthwarden: 'echo_stun',
+          juggernaut: 'omni_crit',
+          crystal_maiden: 'blizzard_nova',
+          sniper: 'assassinate_snipe',
+          zeus: 'global_wrath',
+          phantom_assassin: 'phantom_flurry',
+          invoker: 'cataclysm_top3',
+        } as const
+      )[tower.heroId as
+        | 'storm_knight'
+        | 'flame_weaver'
+        | 'frost_ranger'
+        | 'earthwarden'
+        | 'juggernaut'
+        | 'crystal_maiden'
+        | 'sniper'
+        | 'zeus'
+        | 'phantom_assassin'
+        | 'invoker'] ??
+      'multi_burst';
+    const sceptered = Boolean(tower.hasScepter);
+    const scepterDmgMult = sceptered ? 1.35 : 1;
+    const ultLabel = ult.name.split(' ')[0].replace(/[^A-Za-z0-9']/g, '').toUpperCase() || 'ULT';
+
+    if (effectKind === 'rage_buff') {
+      tower.ultActiveTimer = Math.max(4.5, ult.duration) + (sceptered ? 2.0 : 0);
       this.pushFloatingText({
         x: tx,
         y: ty - 0.5,
         vy: -1.0,
-        text: "GOD'S STRENGTH!",
-        color: '#60a5fa',
+        text: `${ult.name.toUpperCase()}${sceptered ? '+' : ''}!`,
+        color: ult.accentColor,
         kind: 'status',
         life: 1.0,
         maxLife: 1.0,
         scale: 1.05,
       });
-    } else if (tower.heroId === 'flame_weaver') {
+    } else if (effectKind === 'multi_burst') {
       const inRange = living
-        .filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.2)
-        .slice(0, 6);
+        .filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + (sceptered ? 1.6 : 1.2))
+        .slice(0, sceptered ? 8 : 6);
       for (const c of inRange) {
-        this.damageCreep(c, Math.round(stats.damage * 2.6), false, tower, {
+        this.damageCreep(c, Math.round(stats.damage * 2.6 * scepterDmgMult), false, tower, {
           hitSource: 'spell',
-          spellLabel: 'DRAGON',
-          accentColor: '#fb923c',
+          spellLabel: tower.heroId === 'flame_weaver' ? 'DRAGON' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
-    } else if (tower.heroId === 'frost_ranger') {
+    } else if (effectKind === 'frost_volley') {
       const inRange = living
-        .filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.0)
-        .slice(0, 5);
+        .filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + (sceptered ? 1.5 : 1.0))
+        .slice(0, sceptered ? 7 : 5);
       for (const c of inRange) {
-        c.slowFactor = Math.min(c.slowFactor, 0.4);
-        c.slowTimer = Math.max(c.slowTimer, 3.2);
-        this.damageCreep(c, Math.round(stats.damage * 2.1), false, tower, {
+        c.slowFactor = Math.min(c.slowFactor, sceptered ? 0.32 : 0.4);
+        c.slowTimer = Math.max(c.slowTimer, sceptered ? 4.0 : 3.2);
+        this.damageCreep(c, Math.round(stats.damage * 2.1 * scepterDmgMult), false, tower, {
           hitSource: 'spell',
-          spellLabel: 'VOLLEY',
-          accentColor: '#67e8f9',
+          spellLabel: tower.heroId === 'frost_ranger' ? 'VOLLEY' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
-    } else if (tower.heroId === 'earthwarden') {
-      const inRange = living.filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.4);
-      const bonusPerCreep = Math.min(260, inRange.length * 28);
+    } else if (effectKind === 'echo_stun') {
+      const inRange = living.filter(
+        (c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + (sceptered ? 1.85 : 1.4),
+      );
+      const bonusPerCreep = Math.min(sceptered ? 360 : 260, inRange.length * (sceptered ? 36 : 28));
       for (const c of inRange) {
-        c.stunTimer = Math.max(c.stunTimer, 1.4);
-        this.damageCreep(c, Math.round(stats.damage * 1.9 + bonusPerCreep), false, tower, {
+        c.stunTimer = Math.max(c.stunTimer, sceptered ? 2.0 : 1.4);
+        this.damageCreep(c, Math.round((stats.damage * 1.9 * scepterDmgMult) + bonusPerCreep), false, tower, {
           hitSource: 'spell',
-          spellLabel: 'ECHO',
-          accentColor: '#fbbf24',
+          spellLabel: tower.heroId === 'earthwarden' ? 'ECHO' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
-    } else if (tower.heroId === 'juggernaut') {
-      const inRange = living.filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.5);
-      for (let k = 0; k < 5 && inRange.length > 0; k++) {
+    } else if (effectKind === 'omni_crit') {
+      const inRange = living.filter(
+        (c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + (sceptered ? 1.9 : 1.5),
+      );
+      const slashCount = sceptered ? 7 : 5;
+      for (let k = 0; k < slashCount && inRange.length > 0; k++) {
         const target = inRange[k % inRange.length];
         if (!target.dead) {
-          this.damageCreep(target, Math.round(stats.damage * 1.85), true, tower, {
+          this.damageCreep(target, Math.round(stats.damage * 1.85 * (sceptered ? 1.2 : 1)), true, tower, {
             hitSource: 'spell',
-            spellLabel: 'OMNI',
-            accentColor: '#fb7185',
+            spellLabel: tower.heroId === 'juggernaut' ? 'OMNI' : ultLabel,
+            accentColor: ult.accentColor,
           });
         }
       }
-    } else if (tower.heroId === 'crystal_maiden') {
-      const inRange = living.filter((c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + 1.4);
+    } else if (effectKind === 'blizzard_nova') {
+      const inRange = living.filter(
+        (c) => Math.hypot(c.x - tx, c.y - ty) <= stats.range + (sceptered ? 1.9 : 1.4),
+      );
       for (const c of inRange) {
-        c.slowFactor = Math.min(c.slowFactor, 0.4);
-        c.slowTimer = Math.max(c.slowTimer, 4.0);
-        this.damageCreep(c, Math.round(stats.damage * 2.5), false, tower, {
+        c.slowFactor = Math.min(c.slowFactor, sceptered ? 0.3 : 0.4);
+        c.slowTimer = Math.max(c.slowTimer, sceptered ? 4.8 : 4.0);
+        this.damageCreep(c, Math.round(stats.damage * 2.5 * scepterDmgMult), false, tower, {
           hitSource: 'spell',
-          spellLabel: 'BLIZZARD',
-          accentColor: '#38bdf8',
+          spellLabel: tower.heroId === 'crystal_maiden' ? 'BLIZZARD' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
-    } else if (tower.heroId === 'sniper') {
+    } else if (effectKind === 'assassinate_snipe') {
       const strongest = [...living].sort((a, b) => b.hp - a.hp)[0];
       if (strongest) {
-        strongest.stunTimer = Math.max(strongest.stunTimer, 1.0);
+        strongest.stunTimer = Math.max(strongest.stunTimer, sceptered ? 1.6 : 1.0);
         this.visualArcs.push({
           points: [{ x: tx, y: ty }, { x: strongest.x, y: strongest.y }],
-          color: '#fde047',
+          color: ult.accentColor,
           life: 0.25,
           maxLife: 0.25,
-          width: 3,
+          width: sceptered ? 4 : 3,
         });
-        this.damageCreep(strongest, Math.round(stats.damage * 3.4), true, tower, {
+        this.damageCreep(strongest, Math.round(stats.damage * 3.4 * scepterDmgMult), true, tower, {
           hitSource: 'spell',
-          spellLabel: 'ASSASSINATE',
-          accentColor: '#fde047',
+          spellLabel: tower.heroId === 'sniper' ? 'ASSASSINATE' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
-    } else if (tower.heroId === 'zeus') {
+    } else if (effectKind === 'global_wrath') {
       for (const c of living) {
         this.visualArcs.push({
           points: [{ x: c.x, y: Math.max(0, c.y - 2.6) }, { x: c.x, y: c.y }],
-          color: '#7dd3fc',
+          color: ult.accentColor,
           life: 0.24,
           maxLife: 0.24,
-          width: 3,
+          width: sceptered ? 4 : 3,
         });
-        this.damageCreep(c, Math.round(stats.damage * 2.3), false, tower, {
+        this.damageCreep(c, Math.round(stats.damage * 2.3 * scepterDmgMult), false, tower, {
           hitSource: 'spell',
-          spellLabel: 'WRATH',
-          accentColor: '#7dd3fc',
+          spellLabel: tower.heroId === 'zeus' ? 'WRATH' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
-    } else if (tower.heroId === 'phantom_assassin') {
+    } else if (effectKind === 'phantom_flurry') {
       const best =
         selectTowerTarget(tx, ty, stats.range + 1.5, tower.targetPriority, living) ??
         living[0];
       if (best) {
-        for (let k = 0; k < 3 && !best.dead; k++) {
-          this.damageCreep(best, Math.round(stats.damage * 2.2), true, tower, {
+        const strikeCount = sceptered ? 5 : 3;
+        for (let k = 0; k < strikeCount && !best.dead; k++) {
+          this.damageCreep(best, Math.round(stats.damage * 2.2 * (sceptered ? 1.15 : 1)), true, tower, {
             hitSource: 'spell',
-            spellLabel: 'FLURRY',
-            accentColor: '#2dd4bf',
+            spellLabel: tower.heroId === 'phantom_assassin' ? 'FLURRY' : ultLabel,
+            accentColor: ult.accentColor,
           });
         }
       }
-    } else if (tower.heroId === 'invoker') {
-      const top3 = [...living].sort((a, b) => b.hp - a.hp).slice(0, 3);
-      for (const c of top3) {
+    } else if (effectKind === 'cataclysm_top3') {
+      const topTargets = [...living].sort((a, b) => b.hp - a.hp).slice(0, sceptered ? 4 : 3);
+      for (const c of topTargets) {
         this.shockwaves.push({
           x: c.x,
           y: c.y,
           radius: 0.15,
-          maxRadius: 1.25,
-          color: '#c084fc',
+          maxRadius: sceptered ? 1.45 : 1.25,
+          color: ult.accentColor,
           life: 0.35,
           maxLife: 0.35,
         });
-        this.damageCreep(c, Math.round(stats.damage * 2.8), false, tower, {
+        this.damageCreep(c, Math.round(stats.damage * 2.8 * scepterDmgMult), false, tower, {
           hitSource: 'spell',
-          spellLabel: 'CATACLYSM',
-          accentColor: '#c084fc',
+          spellLabel: tower.heroId === 'invoker' ? 'CATACLYSM' : ultLabel,
+          accentColor: ult.accentColor,
         });
       }
     }
 
-    this.setStatus(`${hero.name} unleashed ${ult.name}!`, 2.0);
+    this.setStatus(`${hero.name} unleashed ${ult.name}${sceptered ? ' (Scepter)' : ''}!`, 2.0);
     return true;
   }
 
@@ -1898,6 +2106,7 @@ export class GameEngine {
     this.gold -= HERO_RELOCATE_COST;
     tower.col = col;
     tower.row = row;
+    this.rebuildTowerSpatialIndex();
     this.refreshSynergies();
     if (this.isOpenMazing()) {
       this.invalidateBoardCaches();
@@ -1946,6 +2155,7 @@ export class GameEngine {
     tower.totalDamage += absorbedDmg;
     tower.kills += absorbedKills;
     tower.goldInvested += absorbedGold;
+    this.rebuildTowerSpatialIndex();
     this.refreshSynergies();
     if (this.isOpenMazing()) {
       this.invalidateBoardCaches();
@@ -2093,7 +2303,7 @@ export class GameEngine {
     const grid = this.getEffectiveGrid();
     const allowPads = this.isOpenMazing();
     const blocked = this.getBlockedKeysSet(allowPads);
-    if (this.towers.some((t) => t.col === col && t.row === row)) {
+    if (this.getTowerAtTile(col, row) !== null) {
       this.setStatus('Tile already occupied by a Hero.');
       return false;
     }
@@ -2511,6 +2721,7 @@ export class GameEngine {
         if (t.id >= maxId) maxId = t.id + 1;
       }
       this.nextEntityId = maxId;
+      this.rebuildTowerSpatialIndex();
       this.invalidateBoardCaches();
       this.refreshSynergies();
       this.setStatus(`Resumed Wave ${this.wave} Defense!`, 2.6);
@@ -2541,10 +2752,11 @@ export class GameEngine {
     if (idx === -1) return false;
     const tower = this.towers[idx];
     const hero = HERO_BY_ID[tower.heroId];
-    const refund = getSellValue(hero, tower.level, tower.items);
+    const refund = getSellValue(hero, tower.level, tower.items, Boolean(tower.hasScepter));
     this.gold += refund;
     this.towers.splice(idx, 1);
     this.towerById.delete(tower.id);
+    this.towerByCoord.delete(`${tower.col},${tower.row}`);
     this.selectedTowerId = null;
     this.refreshSynergies();
     if (this.isOpenMazing()) {
@@ -3371,7 +3583,7 @@ export class GameEngine {
         tower.items,
         glyphOn,
         mastery,
-        this.buildTowerStatsContext(tower),
+        this.fillTowerStatsContext(tower, this.sharedStatsContext),
       );
       const cdMult = stats.ultCooldownMult * (this.activePerks.includes('arcane_surge') ? 0.78 : 1);
       tower.ultMaxCooldown = Number(Math.max(4, HERO_ULTIMATES[tower.heroId].cooldown * cdMult).toFixed(1));
@@ -3921,15 +4133,7 @@ export class GameEngine {
         bounty += 4;
       }
       if (tower) {
-        const towerStats = calculateTowerStats(
-          HERO_BY_ID[tower.heroId],
-          tower.level,
-          tower.items,
-          this.glyphActiveTimer > 0,
-          this.getMasteryBonuses(),
-          this.buildTowerStatsContext(tower),
-        );
-        bounty += towerStats.killGoldBonus;
+        bounty += this.getTowerStats(tower).killGoldBonus;
       }
 
       this.gold += bounty;
@@ -4275,6 +4479,7 @@ export class GameEngine {
       customStagesCount: CUSTOM_STAGE_LIST.length,
       towersCount: this.towers.length,
       maxTowers: mode.maxTowers,
+      attributeCounts: { ...this.attributeResonanceCounts },
       towerAnalytics,
       mvpHero,
       earnedStars: this.earnedStars,

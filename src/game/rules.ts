@@ -1,4 +1,5 @@
 import {
+  AGHANIM_SCEPTER_COST,
   CHALLENGE_MUTATOR_BY_ID,
   CREEP_BASE_STATS,
   DIFFICULTY_BY_ID,
@@ -21,6 +22,7 @@ import type {
   GameModeId,
   GridCoord,
   HeroDef,
+  HeroPrimaryAttribute,
   HeroSynergyDef,
   ItemId,
   ItemRecipeDef,
@@ -155,12 +157,20 @@ export function applyHeroXpGain(
   return { level, xp, leveledUp };
 }
 
-export function getSellValue(hero: HeroDef, level: 1 | 2 | 3, items: ItemId[]): number {
+export function getSellValue(
+  hero: HeroDef,
+  level: 1 | 2 | 3,
+  items: ItemId[],
+  hasScepter = false,
+): number {
   let invested = hero.cost;
   if (level >= 2) invested += Math.round(hero.cost * 0.85);
   if (level === 3) invested += Math.round(hero.cost * 1.35);
   for (const itemId of items) {
     invested += ITEM_BY_ID[itemId].cost;
+  }
+  if (hasScepter) {
+    invested += AGHANIM_SCEPTER_COST;
   }
   return Math.round(invested * 0.7);
 }
@@ -218,6 +228,24 @@ export function computeHeroSynergies(
     }
   }
   return result;
+}
+
+export function computeAttributeResonanceCounts(
+  towers: Pick<Tower, 'heroId'>[],
+): Record<HeroPrimaryAttribute, number> {
+  const counts: Record<HeroPrimaryAttribute, number> = {
+    strength: 0,
+    agility: 0,
+    intelligence: 0,
+    universal: 0,
+  };
+  for (let i = 0; i < towers.length; i++) {
+    const hero = HERO_BY_ID[towers[i].heroId];
+    if (hero) {
+      counts[hero.primaryAttribute] += 1;
+    }
+  }
+  return counts;
 }
 
 export function pickPerkDraftChoices(activePerks: PerkId[], count = 3): PerkId[] {
@@ -328,6 +356,7 @@ export function getEffectiveStageLanes(
 
 const TOWER_STATS_CACHE = new Map<string, ComputedTowerStats>();
 const TOWER_STATS_CACHE_LIMIT = 1024;
+const TOWER_STATS_CACHE_EVICT_COUNT = 256;
 
 export interface TowerStatsContext {
   talentLv2?: TalentBranchChoice | null;
@@ -340,6 +369,8 @@ export interface TowerStatsContext {
   isNightTime?: boolean;
   godStrengthActive?: boolean;
   isParagon?: boolean;
+  hasScepter?: boolean;
+  attributeResonanceCount?: number;
 }
 
 export function calculateTowerStats(
@@ -356,16 +387,31 @@ export function calculateTowerStats(
 
   const t2 = level >= 2 ? (context?.talentLv2 ?? null) : null;
   const t3 = level >= 3 ? (context?.talentLv3 ?? null) : null;
-  const synKey = context?.synergies?.map((s) => s.id).join(',') ?? '';
-  const perkKey = context?.perks?.join(',') ?? '';
+  const synList = context?.synergies;
+  const synKey =
+    synList && synList.length > 0
+      ? synList.length === 1
+        ? synList[0].id
+        : synList.map((s) => s.id).join(',')
+      : '';
+  const perkList = context?.perks;
+  const perkKey =
+    perkList && perkList.length > 0
+      ? perkList.length === 1
+        ? perkList[0]
+        : perkList.join(',')
+      : '';
   const dd = context?.doubleDamageActive ? 1 : 0;
   const haste = context?.hasteRuneActive ? 1 : 0;
   const arc = context?.arcaneRuneActive ? 1 : 0;
-  const night = context?.isNightTime ? 1 : 0;
+  const night = context?.isNightTime === undefined ? -1 : context.isNightTime ? 1 : 0;
   const godStr = context?.godStrengthActive ? 1 : 0;
   const paragon = context?.isParagon ? 1 : 0;
+  const scepter = context?.hasScepter ? 1 : 0;
+  const rawAttrCount = context?.attributeResonanceCount ?? 0;
+  const attrTier = rawAttrCount >= 4 ? 2 : rawAttrCount >= 2 ? 1 : 0;
 
-  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}|${paragon}`;
+  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}|${paragon}|${scepter}|${attrTier}`;
   const cached = TOWER_STATS_CACHE.get(cacheKey);
   if (cached) {
     return cached;
@@ -501,6 +547,30 @@ export function calculateTowerStats(
     critChance = Math.min(0.85, critChance + 0.15);
     if (critMultiplier < 2.4) critMultiplier = 2.4;
   }
+  if (scepter === 1) {
+    bonusDamagePct += 0.24;
+    bonusAttackSpeedPct += 0.18;
+    bonusRange += 0.45;
+    ultCooldownMult *= 0.8;
+    trueSight = true;
+  }
+  if (attrTier > 0) {
+    if (hero.primaryAttribute === 'strength') {
+      bonusDamagePct += attrTier === 2 ? 0.22 : 0.12;
+      bonusSplashRadius += attrTier === 2 ? 0.35 : 0.2;
+    } else if (hero.primaryAttribute === 'agility') {
+      bonusAttackSpeedPct += attrTier === 2 ? 0.25 : 0.14;
+      critChance = Math.min(0.85, critChance + (attrTier === 2 ? 0.12 : 0.06));
+      if (critMultiplier < 1.8) critMultiplier = 1.8;
+    } else if (hero.primaryAttribute === 'intelligence') {
+      armorPierce = Math.min(0.95, armorPierce + (attrTier === 2 ? 0.28 : 0.15));
+      ultCooldownMult *= attrTier === 2 ? 0.78 : 0.88;
+    } else if (hero.primaryAttribute === 'universal') {
+      bonusDamagePct += attrTier === 2 ? 0.2 : 0.1;
+      bonusAttackSpeedPct += attrTier === 2 ? 0.2 : 0.1;
+      bonusRange += attrTier === 2 ? 0.6 : 0.35;
+    }
+  }
 
   // Day/Night cycle range adjustment (Day +8%, Night -10% unless True Sight)
   const dayNightRangeMult =
@@ -537,7 +607,12 @@ export function calculateTowerStats(
   });
 
   if (TOWER_STATS_CACHE.size >= TOWER_STATS_CACHE_LIMIT) {
-    TOWER_STATS_CACHE.clear();
+    let evicted = 0;
+    for (const oldestKey of TOWER_STATS_CACHE.keys()) {
+      TOWER_STATS_CACHE.delete(oldestKey);
+      evicted++;
+      if (evicted >= TOWER_STATS_CACHE_EVICT_COUNT) break;
+    }
   }
   TOWER_STATS_CACHE.set(cacheKey, computed);
   return computed;
@@ -951,14 +1026,14 @@ export function computeBoardViewport(
       ? 10
       : 12
     : isShortHeight
-      ? 92
+      ? 96
       : isCompactHud
         ? width < 640
-          ? 112
-          : 124
-        : 146;
-  const sidePad = width < 640 ? 2 : isShortHeight ? 6 : isCompactHud ? 8 : 24;
-  const marginScale = width < 640 ? 0.995 : isCompactHud || isShortHeight ? 0.985 : 0.93;
+          ? 122
+          : 132
+        : 162;
+  const sidePad = width < 640 ? 2 : isShortHeight ? 6 : isCompactHud ? 8 : 14;
+  const marginScale = width < 640 ? 0.995 : isCompactHud || isShortHeight ? 0.985 : 0.965;
 
   const availW = Math.max(224, width - sidePad * 2);
   const availH = Math.max(144, height - topPad - bottomPad);

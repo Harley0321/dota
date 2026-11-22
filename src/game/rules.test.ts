@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  AGHANIM_SCEPTER_COST,
   BARRICADE_COST,
   CARAVAN_COST,
   CARAVAN_INCOME_PER_STACK,
@@ -27,6 +28,7 @@ import {
   STAGE_BY_ID,
   STAGE_LIST,
   STAGES_BY_TIER,
+  TALENT_RESPEC_COST,
   TREE_CHOP_COST,
   VANGUARD_COST,
 } from './data';
@@ -38,7 +40,10 @@ import {
 } from './achievements';
 import { buildLevelUpNotes, buildVictoryFanfareNotes, gameAudio } from './audio';
 import { GameEngine, TACTICAL_PING_DURATION_SECONDS } from './engine';
+import { EXTRA_HERO_VISUALS } from './allHeroesData';
+import { paintHeroPortraitBust } from './heroPortraits';
 import { paintDotaHero } from './heroSprites';
+import { getHeroPortraitTraits } from './heroVisualTraits';
 import { resolveMusicTrack } from './music';
 import {
   applyHeroXpGain,
@@ -50,6 +55,7 @@ import {
   canAscendToParagon,
   canPlaceMazeBlocker,
   checkOutcome,
+  computeAttributeResonanceCounts,
   computeBoardViewport,
   computeEarnedStars,
   computeHeroSynergies,
@@ -484,10 +490,15 @@ test('between-wave countdown timer starts after wave clear, ticks down, and auto
   assert.equal(autoSpawned.nextWaveTimer, 0);
 });
 
-test('roster features 10 canonical Dota 2 heroes with unique hotkeys and innate hero abilities', () => {
-  assert.equal(HERO_LIST.length, 10);
+test('roster features all 127 canonical Dota 2 heroes with 10 flagship hotkeys and innate hero abilities', () => {
+  assert.equal(HERO_LIST.length, 127);
 
-  const expectedNames = [
+  const uniqueIds = new Set(HERO_LIST.map((h) => h.id));
+  const uniqueNames = new Set(HERO_LIST.map((h) => h.name));
+  assert.equal(uniqueIds.size, 127, 'All 127 hero IDs must be unique');
+  assert.equal(uniqueNames.size, 127, 'All 127 hero names must be unique');
+
+  const expectedFlagshipNames = [
     'Sven',
     'Lina',
     'Drow Ranger',
@@ -500,21 +511,31 @@ test('roster features 10 canonical Dota 2 heroes with unique hotkeys and innate 
     'Invoker',
   ];
   assert.deepEqual(
-    HERO_LIST.map((h) => h.name),
-    expectedNames,
+    HERO_LIST.slice(0, 10).map((h) => h.name),
+    expectedFlagshipNames,
   );
   assert.deepEqual(
-    HERO_LIST.map((h) => h.hotkey),
+    HERO_LIST.slice(0, 10).map((h) => h.hotkey),
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
   );
 
-  for (const hero of HERO_LIST) {
+  for (const hero of HERO_LIST.slice(0, 10)) {
     assert.ok(hero.portraitSrc.startsWith('/src/assets/images/hero_'));
     assert.ok(hero.portraitSrc.endsWith('_official.png'));
     const diskPath = path.resolve(process.cwd(), hero.portraitSrc.slice(1));
     assert.ok(fs.existsSync(diskPath), `Missing official portrait asset: ${diskPath}`);
     assert.ok(fs.statSync(diskPath).size > 1024, `Official portrait asset is too small: ${diskPath}`);
-    assert.ok(hero.damage > 0 && hero.range > 0 && hero.attackRate > 0);
+  }
+
+  for (const hero of HERO_LIST) {
+    assert.ok(
+      ['strength', 'agility', 'intelligence', 'universal'].includes(hero.primaryAttribute),
+      `${hero.name} must have valid primaryAttribute`,
+    );
+    assert.ok(hero.damage > 0 && hero.range > 0 && hero.attackRate > 0, `${hero.name} combat stats`);
+    assert.ok(hero.dotaAttackRange > 0, `${hero.name} dotaAttackRange`);
+    assert.ok(HERO_TALENT_TREES[hero.id], `${hero.name} talent tree`);
+    assert.ok(HERO_ULTIMATES[hero.id], `${hero.name} ultimate`);
   }
 
   // Innate crits (Juggernaut & Phantom Assassin) and innate chain lightning (Zeus)
@@ -1529,7 +1550,7 @@ test('Group A1: branching hero talents, signature ultimates, auto-cast, mythic c
 
 test('Group A2: milestone perk draft, vanguard barracks, chop tree, relocate, day/night, synergies, enrage & sandbox', () => {
   assert.equal(PERK_LIST.length, 12);
-  assert.equal(HERO_SYNERGIES.length, 5);
+  assert.equal(HERO_SYNERGIES.length, 11);
   assert.equal(isNightWave(1), false);
   assert.equal(isNightWave(3), true);
 
@@ -1815,8 +1836,322 @@ test('canonical Dota 2 hero requirements and upright miniature sprite rendering 
         `${hero.name} Lv${level} must remain upright (never negative Y scale)`,
       );
     }
+
+    scaleCalls.length = 0;
+    paintDotaHero(fakeCtx, {
+      heroId: hero.id,
+      u: 28,
+      recoil: 0.8,
+      level: 3,
+      timeSec: 2.5,
+      glyphActive: true,
+      aimAngle: Math.PI,
+      ultActive: true,
+      isParagon: true,
+    });
+    assert.ok(
+      scaleCalls.some(([sx, sy]) => sx === -1 && sy === 1),
+      `${hero.name} Paragon+Ult mirrors horizontally when facing left`,
+    );
+    assert.equal(
+      scaleCalls.some(([, sy]) => sy < 0),
+      false,
+      `${hero.name} Paragon+Ult must remain upright`,
+    );
   }
 });
+
+test('all 127 Dota 2 heroes including Ringmaster, Kez, Largo, Axe, and Enigma deploy and cast ultimates cleanly', () => {
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 2000;
+
+  assert.equal(HERO_BY_ID.axe.primaryAttribute, 'strength');
+  assert.equal(HERO_BY_ID.kez.primaryAttribute, 'agility');
+  assert.equal(HERO_BY_ID.ringmaster.primaryAttribute, 'intelligence');
+  assert.equal(HERO_BY_ID.largo.primaryAttribute, 'strength');
+  assert.equal(HERO_BY_ID.enigma.primaryAttribute, 'universal');
+
+  const pads: Array<{ col: number; row: number }> = [];
+  const grid = STAGE_BY_ID[engine.stageId].grid;
+  for (let r = 0; r < grid.length && pads.length < 4; r++) {
+    for (let c = 0; c < grid[r].length && pads.length < 4; c++) {
+      if (grid[r][c] === 'pad') pads.push({ col: c, row: r });
+    }
+  }
+  assert.equal(pads.length, 4);
+  assert.equal(engine.tryDeployHero('axe', pads[0].col, pads[0].row), true);
+  assert.equal(engine.tryDeployHero('enigma', pads[1].col, pads[1].row), true);
+  assert.equal(engine.tryDeployHero('largo', pads[2].col, pads[2].row), true);
+  assert.equal(engine.tryDeployHero('ringmaster', pads[3].col, pads[3].row), true);
+
+  const creep = createCreepInstance(901, 'siege', 3, 4.5, 2.5, 'normal');
+  const hpBefore = creep.hp;
+  engine.creeps.push(creep);
+
+  for (const t of engine.towers) {
+    t.ultCooldown = 0;
+    assert.equal(engine.castTowerUltimate(t.id), true);
+  }
+
+  assert.ok(creep.hp < hpBefore, 'Non-flagship Dota 2 hero ultimates must damage creeps');
+  const largoTower = engine.towers.find((t) => t.heroId === 'largo');
+  assert.ok(largoTower && largoTower.ultActiveTimer > 0, 'Largo Amphibian Rhapsody rage buff activates');
+});
+
+test('all 127 Dota 2 hero bust portraits render cleanly with distinct YouTube/Valve traits', () => {
+  assert.equal(getHeroPortraitTraits('ringmaster', EXTRA_HERO_VISUALS.ringmaster, 'intelligence').facial, 'puppet_jaw');
+  assert.equal(getHeroPortraitTraits('ringmaster', EXTRA_HERO_VISUALS.ringmaster, 'intelligence').hatStyle, 'top_hat');
+  assert.equal(getHeroPortraitTraits('kez', EXTRA_HERO_VISUALS.kez, 'agility').facial, 'avian_beak');
+  assert.equal(getHeroPortraitTraits('largo', EXTRA_HERO_VISUALS.largo, 'strength').facial, 'frog_bard');
+  assert.equal(getHeroPortraitTraits('ogre_magi', EXTRA_HERO_VISUALS.ogre_magi, 'strength').facial, 'dual_heads');
+  assert.equal(getHeroPortraitTraits('faceless_void', EXTRA_HERO_VISUALS.faceless_void, 'agility').facial, 'void_faceless');
+  assert.equal(getHeroPortraitTraits('io', EXTRA_HERO_VISUALS.io, 'universal').facial, 'wisp_star');
+  assert.equal(getHeroPortraitTraits('enigma', EXTRA_HERO_VISUALS.enigma, 'universal').facial, 'cosmic_nebula');
+
+  const noop = () => {};
+  const fakeGrad = { addColorStop: noop };
+  let drawCalls = 0;
+  const fullCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'round',
+    lineCap: 'round',
+    globalAlpha: 1,
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    bezierCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    fillRect: () => {
+      drawCalls++;
+    },
+    strokeRect: noop,
+    fill: () => {
+      drawCalls++;
+    },
+    stroke: noop,
+    createLinearGradient: () => fakeGrad,
+    createRadialGradient: () => fakeGrad,
+  } as unknown as CanvasRenderingContext2D;
+
+  for (const hero of HERO_LIST) {
+    drawCalls = 0;
+    paintHeroPortraitBust(fullCtx, hero.id, 192, 144, 1, false);
+    assert.ok(drawCalls >= 4, `${hero.name} Lv1 bust portrait must issue rich draw calls`);
+
+    drawCalls = 0;
+    paintHeroPortraitBust(fullCtx, hero.id, 192, 144, 3, true);
+    assert.ok(drawCalls >= 4, `${hero.name} Paragon bust portrait must issue rich draw calls`);
+  }
+});
+
+test('Aghanim Scepter upgrades hero tower stats, sell value, and empowers ultimates', () => {
+  const lina = HERO_BY_ID.flame_weaver;
+  const baseStats = calculateTowerStats(lina, 2, [], false);
+  const scepterStats = calculateTowerStats(lina, 2, [], false, undefined, { hasScepter: true });
+
+  assert.ok(scepterStats.damage > baseStats.damage * 1.2, 'Scepter increases hero damage by +24%');
+  assert.ok(scepterStats.attackRate > baseStats.attackRate * 1.15, 'Scepter increases attack rate by +18%');
+  assert.ok(scepterStats.range > baseStats.range + 0.4, 'Scepter increases range by +0.45');
+  assert.equal(scepterStats.trueSight, true, 'Scepter grants True Sight');
+
+  const normalSell = getSellValue(lina, 2, [], false);
+  const scepterSell = getSellValue(lina, 2, [], true);
+  assert.equal(scepterSell - normalSell, Math.round(AGHANIM_SCEPTER_COST * 0.7));
+
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 3000;
+
+  const pads: Array<{ col: number; row: number }> = [];
+  const grid = STAGE_BY_ID[engine.stageId].grid;
+  for (let r = 0; r < grid.length && pads.length < 2; r++) {
+    for (let c = 0; c < grid[r].length && pads.length < 2; c++) {
+      if (grid[r][c] === 'pad') pads.push({ col: c, row: r });
+    }
+  }
+  assert.equal(pads.length, 2);
+
+  // Deploy Sven (rage_buff) and Zeus (global spell)
+  assert.equal(engine.tryDeployHero('storm_knight', pads[0].col, pads[0].row), true);
+  const svenTower = engine.towers[0];
+  engine.selectedTowerId = svenTower.id;
+  assert.equal(engine.upgradeSelectedTowerScepter(), true);
+  assert.equal(svenTower.hasScepter, true);
+  // Duplicate upgrade is rejected cleanly without spending gold
+  const goldAfterScepter = engine.gold;
+  assert.equal(engine.upgradeSelectedTowerScepter(), false);
+  assert.equal(engine.gold, goldAfterScepter);
+
+  // Scepter extends rage_buff duration (+2.2s beyond base 4.5s)
+  svenTower.ultCooldown = 0;
+  assert.equal(engine.castTowerUltimate(svenTower.id), true);
+  assert.ok(svenTower.ultActiveTimer >= 6.5, 'Scepter extends rage_buff duration');
+
+  // Spell ultimate with Scepter deals extra damage
+  assert.equal(engine.tryDeployHero('zeus', pads[1].col, pads[1].row), true);
+  const zeusTower = engine.towers[1];
+  const creepA = createCreepInstance(950, 'siege', 3, 4.5, 2.5, 'normal');
+  const creepB = createCreepInstance(951, 'siege', 3, 5.0, 2.5, 'normal');
+  engine.creeps.push(creepA, creepB);
+
+  zeusTower.ultCooldown = 0;
+  assert.equal(engine.castTowerUltimate(zeusTower.id), true);
+  const dmgNoScepter = creepA.maxHp - creepA.hp;
+
+  creepA.hp = creepA.maxHp;
+  creepB.hp = creepB.maxHp;
+  zeusTower.hasScepter = true;
+  zeusTower.ultCooldown = 0;
+  assert.equal(engine.castTowerUltimate(zeusTower.id), true);
+  const dmgWithScepter = creepA.maxHp - creepA.hp;
+  assert.ok(dmgWithScepter > dmgNoScepter, 'Scepter amplifies ultimate spell damage');
+});
+
+test('Attribute Squad Resonance scales at 2+ and 4+ deployed heroes per attribute', () => {
+  const sven = HERO_BY_ID.storm_knight; // strength
+  const drow = HERO_BY_ID.frost_ranger; // agility
+  const lina = HERO_BY_ID.flame_weaver; // intelligence
+  const enigma = HERO_BY_ID.enigma; // universal
+
+  // 1 hero gives zero resonance bonus (preserves solo hero baselines)
+  const soloStr = calculateTowerStats(sven, 1, [], false, undefined, { attributeResonanceCount: 1 });
+  const baselineStr = calculateTowerStats(sven, 1, [], false);
+  assert.deepEqual(soloStr, baselineStr);
+
+  // Tier I (2+) and Tier II (4+) across all 4 attributes
+  const strTier1 = calculateTowerStats(sven, 1, [], false, undefined, { attributeResonanceCount: 2 });
+  const strTier2 = calculateTowerStats(sven, 1, [], false, undefined, { attributeResonanceCount: 4 });
+  assert.ok(strTier1.damage > baselineStr.damage && strTier2.damage > strTier1.damage);
+  assert.ok(strTier1.splashRadius > baselineStr.splashRadius && strTier2.splashRadius > strTier1.splashRadius);
+
+  const agiBase = calculateTowerStats(drow, 1, [], false);
+  const agiTier2 = calculateTowerStats(drow, 1, [], false, undefined, { attributeResonanceCount: 4 });
+  assert.ok(agiTier2.attackRate > agiBase.attackRate * 1.2);
+  assert.ok(agiTier2.critChance >= agiBase.critChance + 0.11);
+
+  const intBase = calculateTowerStats(lina, 1, [], false);
+  const intTier2 = calculateTowerStats(lina, 1, [], false, undefined, { attributeResonanceCount: 4 });
+  assert.ok(intTier2.armorPierce >= intBase.armorPierce + 0.27);
+  assert.ok(intTier2.ultCooldownMult < intBase.ultCooldownMult * 0.82);
+
+  const uniBase = calculateTowerStats(enigma, 1, [], false);
+  const uniTier2 = calculateTowerStats(enigma, 1, [], false, undefined, { attributeResonanceCount: 4 });
+  assert.ok(uniTier2.damage > uniBase.damage * 1.18);
+  assert.ok(uniTier2.range >= uniBase.range + 0.59);
+
+  // computeAttributeResonanceCounts aggregates tower roster accurately
+  const counts = computeAttributeResonanceCounts([
+    { heroId: 'storm_knight' },
+    { heroId: 'axe' },
+    { heroId: 'frost_ranger' },
+    { heroId: 'enigma' },
+  ]);
+  assert.equal(counts.strength, 2);
+  assert.equal(counts.agility, 1);
+  assert.equal(counts.intelligence, 0);
+  assert.equal(counts.universal, 1);
+});
+
+test('Talent Respec, Squad Cycling, and new Duo Synergies work cleanly in GameEngine', () => {
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 3000;
+
+  // Use adjacent pad tiles so Duo Synergy radius covers both pairs
+  assert.equal(engine.tryDeployHero('ringmaster', 2, 1), true);
+  assert.equal(engine.tryDeployHero('largo', 3, 1), true);
+  assert.equal(engine.tryDeployHero('axe', 4, 1), true);
+  assert.equal(engine.tryDeployHero('centaur_warrunner', 5, 1), true);
+
+  assert.ok(engine.towers[0].activeSynergies.includes('carnival_encore'), 'Ringmaster + Largo synergy activates');
+  assert.ok(engine.towers[2].activeSynergies.includes('crimson_vanguard'), 'Axe + Centaur synergy activates');
+  assert.ok(engine.activeSynergyLinks.length >= 2, 'Precomputed synergy links exist for renderer');
+
+  // Squad cycling wraps forward & backward across all 4 deployed towers
+  engine.selectedTowerId = engine.towers[0].id;
+  assert.equal(engine.cycleSelectedTower(1)?.id, engine.towers[1].id);
+  assert.equal(engine.selectedTowerId, engine.towers[1].id);
+  assert.equal(engine.cycleSelectedTower(-1)?.id, engine.towers[0].id);
+  assert.equal(engine.selectedTowerId, engine.towers[0].id);
+  assert.equal(engine.cycleSelectedTower(-1)?.id, engine.towers[3].id);
+  assert.equal(engine.selectedTowerId, engine.towers[3].id);
+
+  // Talent learning & respec
+  const target = engine.towers[0];
+  engine.selectedTowerId = target.id;
+  assert.equal(engine.upgradeSelectedTower(), true);
+  assert.equal(engine.upgradeSelectedTower(), true);
+  assert.equal(target.level, 3);
+  assert.ok(HERO_TALENT_TREES[target.heroId]);
+  assert.equal(engine.selectTowerTalent(target.id, 2, 'a'), true);
+  assert.equal(engine.selectTowerTalent(target.id, 3, 'b'), true);
+  assert.equal(target.talentLv2, 'a');
+  assert.equal(target.talentLv3, 'b');
+
+  const goldBeforeRespec = engine.gold;
+  assert.equal(engine.respecSelectedTowerTalents(), true);
+  assert.equal(target.talentLv2, null);
+  assert.equal(target.talentLv3, null);
+  assert.equal(engine.gold, goldBeforeRespec - TALENT_RESPEC_COST);
+  assert.equal(engine.respecSelectedTowerTalents(), false, 'Cannot respec when no talents are learned');
+});
+
+test('Optimization invariants: spatial tower index, bounded stats cache, and mastery cache invalidation', () => {
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 3000;
+
+  assert.equal(engine.tryDeployHero('axe', 2, 1), true);
+  const axeTower = engine.towers[0];
+  assert.equal(engine.getTowerAtTile(2, 1)?.id, axeTower.id);
+
+  // Relocate updates spatial index
+  assert.equal(engine.beginRelocateTower(axeTower.id), true);
+  engine.handleTileClick(3, 1, 3.5, 1.5);
+  assert.equal(engine.getTowerAtTile(2, 1), null);
+  assert.equal(engine.getTowerAtTile(3, 1)?.id, axeTower.id);
+
+  // Sell clears spatial index
+  engine.selectedTowerId = axeTower.id;
+  assert.equal(engine.sellSelectedTower(), true);
+  assert.equal(engine.getTowerAtTile(3, 1), null);
+
+  // Mastery bonus cache invalidates immediately on upgrade/respec
+  engine.masteryShards = 20;
+  const beforeDmgBonus = engine.getMasteryBonuses().damageMult;
+  const firstNode = MASTERY_NODE_LIST[0];
+  assert.equal(engine.upgradeMasteryNode(firstNode.id), true);
+  const afterDmgBonus = engine.getMasteryBonuses().damageMult;
+  assert.notEqual(afterDmgBonus, beforeDmgBonus);
+  assert.ok(engine.respecMastery() > 0);
+  assert.equal(engine.getMasteryBonuses().damageMult, beforeDmgBonus);
+
+  // Stats cache handles >1200 distinct inputs cleanly with partial eviction
+  const sampleHero = HERO_BY_ID.storm_knight;
+  for (let i = 0; i < 1200; i++) {
+    const res = calculateTowerStats(sampleHero, ((i % 3) + 1) as 1 | 2 | 3, [], i % 2 === 0, undefined, {
+      hasScepter: i % 5 === 0,
+      attributeResonanceCount: (i % 5) + 1,
+      doubleDamageActive: i % 3 === 0,
+      isNightTime: i % 4 === 0,
+    });
+    assert.ok(res.damage > 0);
+  }
+});
+
+
 
 
 

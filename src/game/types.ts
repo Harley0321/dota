@@ -12,7 +12,128 @@ export type HeroId =
   | 'sniper'
   | 'zeus'
   | 'phantom_assassin'
-  | 'invoker';
+  | 'invoker'
+  // Strength (31)
+  | 'alchemist'
+  | 'axe'
+  | 'bristleback'
+  | 'centaur_warrunner'
+  | 'chaos_knight'
+  | 'dawnbreaker'
+  | 'doom'
+  | 'dragon_knight'
+  | 'earth_spirit'
+  | 'elder_titan'
+  | 'huskar'
+  | 'kunkka'
+  | 'largo'
+  | 'legion_commander'
+  | 'lifestealer'
+  | 'mars'
+  | 'night_stalker'
+  | 'ogre_magi'
+  | 'omniknight'
+  | 'primal_beast'
+  | 'pudge'
+  | 'slardar'
+  | 'spirit_breaker'
+  | 'tidehunter'
+  | 'timbersaw'
+  | 'tiny'
+  | 'treant_protector'
+  | 'tusk'
+  | 'underlord'
+  | 'undying'
+  | 'wraith_king'
+  // Agility (32)
+  | 'anti_mage'
+  | 'arc_warden'
+  | 'bloodseeker'
+  | 'bounty_hunter'
+  | 'broodmother'
+  | 'clinkz'
+  | 'ember_spirit'
+  | 'faceless_void'
+  | 'gyrocopter'
+  | 'hoodwink'
+  | 'kez'
+  | 'lone_druid'
+  | 'luna'
+  | 'medusa'
+  | 'meepo'
+  | 'mirana'
+  | 'monkey_king'
+  | 'morphling'
+  | 'naga_siren'
+  | 'phantom_lancer'
+  | 'razor'
+  | 'riki'
+  | 'shadow_fiend'
+  | 'slark'
+  | 'spectre'
+  | 'templar_assassin'
+  | 'terrorblade'
+  | 'troll_warlord'
+  | 'ursa'
+  | 'vengeful_spirit'
+  | 'viper'
+  | 'weaver'
+  // Intelligence (31)
+  | 'ancient_apparition'
+  | 'chen'
+  | 'dark_seer'
+  | 'dark_willow'
+  | 'death_prophet'
+  | 'disruptor'
+  | 'enchantress'
+  | 'grimstroke'
+  | 'jakiro'
+  | 'keeper_of_the_light'
+  | 'leshrac'
+  | 'lich'
+  | 'lion'
+  | 'muerta'
+  | 'necrophos'
+  | 'oracle'
+  | 'outworld_destroyer'
+  | 'puck'
+  | 'pugna'
+  | 'queen_of_pain'
+  | 'ringmaster'
+  | 'rubick'
+  | 'shadow_demon'
+  | 'shadow_shaman'
+  | 'silencer'
+  | 'skywrath_mage'
+  | 'storm_spirit'
+  | 'tinker'
+  | 'warlock'
+  | 'winter_wyvern'
+  | 'witch_doctor'
+  // Universal (23)
+  | 'abaddon'
+  | 'bane'
+  | 'batrider'
+  | 'beastmaster'
+  | 'brewmaster'
+  | 'clockwerk'
+  | 'dazzle'
+  | 'enigma'
+  | 'io'
+  | 'lycan'
+  | 'magnus'
+  | 'marci'
+  | 'natures_prophet'
+  | 'nyx_assassin'
+  | 'pangolier'
+  | 'phoenix'
+  | 'sand_king'
+  | 'snapfire'
+  | 'techies'
+  | 'venomancer'
+  | 'visage'
+  | 'void_spirit'
+  | 'windranger';
 
 export type BaseItemId =
   | 'crystalys'
@@ -194,12 +315,25 @@ export interface HeroTalentTree {
   lv3: { a: HeroTalentOption; b: HeroTalentOption };
 }
 
+export type HeroUltEffectKind =
+  | 'rage_buff'
+  | 'multi_burst'
+  | 'frost_volley'
+  | 'echo_stun'
+  | 'omni_crit'
+  | 'blizzard_nova'
+  | 'assassinate_snipe'
+  | 'global_wrath'
+  | 'phantom_flurry'
+  | 'cataclysm_top3';
+
 export interface HeroUltimateDef {
   name: string;
   cooldown: number;
   duration: number;
   shortEffect: string;
   accentColor: string;
+  effectKind?: HeroUltEffectKind;
 }
 
 export interface HeroSynergyDef {
@@ -292,11 +426,12 @@ export interface NeutralCampSpot {
   active: boolean;
 }
 
-export type HeroPrimaryAttribute = 'strength' | 'agility' | 'intelligence';
+export type HeroPrimaryAttribute = 'strength' | 'agility' | 'intelligence' | 'universal';
 
 export interface HeroDef {
   id: HeroId;
   name: string;
+  shortName?: string;
   title: string;
   role: string;
   hotkey: string;
@@ -383,6 +518,7 @@ export interface Tower {
   totalDamage: number;
   goldInvested: number;
   activeSynergies: string[];
+  hasScepter?: boolean;
   isParagon?: boolean;
   paragonSacrifices?: number;
 }
@@ -604,6 +740,15 @@ export interface ChallengeMutatorDef {
   accentColor: string;
 }
 
+export interface ActiveSynergyLink {
+  aCol: number;
+  aRow: number;
+  bCol: number;
+  bRow: number;
+  color: string;
+  name: string;
+}
+
 export type MercenarySendId = 'treasure_courier' | 'dire_bounty_pack';
 
 export interface SavedRunSummary {
@@ -695,6 +840,7 @@ export interface HudSnapshot {
   customStagesCount: number;
   towersCount: number;
   maxTowers: number | null;
+  attributeCounts?: Record<HeroPrimaryAttribute, number>;
   towerAnalytics: TowerAnalyticsEntry[];
   mvpHero: HudMvpHero | null;
   earnedStars: number;

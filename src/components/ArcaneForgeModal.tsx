@@ -345,7 +345,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
                     <span>Upload Image</span>
                   </button>
 
-                  {HERO_LIST.map((hero) => (
+                  {HERO_LIST.filter((hero) => Boolean(hero.portraitSrc)).map((hero) => (
                     <button
                       key={hero.id}
                       type="button"
@@ -495,7 +495,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                  <div className="mt-2 grid max-h-36 overflow-y-auto grid-cols-2 sm:grid-cols-4 gap-1.5 pr-1">
                     {HERO_LIST.map((hero) => (
                       <button
                         key={hero.id}
