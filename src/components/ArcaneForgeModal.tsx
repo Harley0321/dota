@@ -30,8 +30,8 @@ const PRESET_PROMPTS: Record<ForgeMode, string[]> = {
     'Painted fantasy relic sword resting on an ancient mossy altar, emerald radiant glow, crisp game item icon.',
   ],
   high_quality: [
-    'Ultra-detailed dark fantasy splash art of a Storm Knight defending a glowing Radiant stone bridge at dusk, dramatic rim lighting.',
-    'High-detail painterly portrait of an Arcane Flame Sorceress conjuring twin solar firestorms, obsidian slate backdrop.',
+    'Ultra-detailed dark fantasy splash art of Sven, the Rogue Knight defending a glowing Radiant stone bridge at dusk, dramatic rim lighting.',
+    'High-detail painterly portrait of Lina, the Slayer conjuring twin solar firestorms, obsidian slate backdrop.',
     'Epic isometric fortress lane with ancient stone towers and radiant energy shrine, dramatic twilight atmosphere.',
   ],
 };
@@ -62,7 +62,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
 }) => {
   const [mode, setMode] = useState<ForgeMode>('create_edit');
   const [prompt, setPrompt] = useState(
-    'Armored storm knight hero portrait with glowing emerald Radiant rune blade, painterly dark fantasy game art',
+    'Sven, the Rogue Knight hero portrait with horned azure helm and glowing Radiant rune greatsword, painterly dark fantasy game art',
   );
   const [imageSize, setImageSize] = useState<ImageSizeOption>('1K');
   const [aspectRatio, setAspectRatio] = useState<AspectOption>('1:1');
@@ -476,7 +476,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                     {HERO_LIST.map((hero) => (
                       <button
                         key={hero.id}

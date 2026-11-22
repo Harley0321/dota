@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Swords, Trophy } from 'lucide-react';
+import { Settings, Sparkles, Swords, Trophy } from 'lucide-react';
 
 interface TitleScreenProps {
   bestScore: number;
@@ -8,6 +8,7 @@ interface TitleScreenProps {
   onStart: () => void;
   onOpenForge: () => void;
   onOpenAchievements: () => void;
+  onOpenSettings: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -17,6 +18,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
   onOpenForge,
   onOpenAchievements,
+  onOpenSettings,
 }) => {
   return (
     <div
@@ -88,7 +90,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </h1>
 
           <p className="mt-4 max-w-md text-base leading-relaxed text-slate-300">
-            Summon iconic heroes along the Radiant high ground, forge item builds,
+            Summon 10 iconic Dota 2 heroes along the Radiant high ground, forge item builds,
             cast arcane spells, and shatter ten waves of Dire creeps before Roshan
             breaches the Ancient.
           </p>
@@ -134,6 +136,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 ({unlockedAchievementsCount}/{totalAchievementsCount})
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Open audio and game settings"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-4 py-3.5 text-sm font-semibold text-slate-100 transition-colors duration-150 hover:border-amber-400/60 hover:bg-[#192236] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Settings className="h-4 w-4 text-slate-300" aria-hidden="true" />
+              <span>Settings</span>
+            </button>
           </div>
         </div>
       </div>
@@ -141,7 +153,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Single-line Flat Control Hint in Bottom Safe Margin */}
       <div className="relative z-10 px-6 pb-5 sm:px-14 lg:px-20">
         <p className="text-xs text-slate-400 truncate">
-          Click Pad to Deploy · 1-4 Select Hero · Q/W/E Cast Spell · Space Start Wave · P Pause
+          Click Pad to Deploy · 1-0 Hero · T Priority · Q/W/E Spell · Space Wave · P Pause
         </p>
       </div>
     </div>

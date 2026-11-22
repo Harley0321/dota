@@ -2,7 +2,17 @@ import type { CareerProgress, UnlockedAchievementMap } from './achievements';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'victory' | 'gameover';
 
-export type HeroId = 'storm_knight' | 'flame_weaver' | 'frost_ranger' | 'earthwarden';
+export type HeroId =
+  | 'storm_knight'
+  | 'flame_weaver'
+  | 'frost_ranger'
+  | 'earthwarden'
+  | 'juggernaut'
+  | 'crystal_maiden'
+  | 'sniper'
+  | 'zeus'
+  | 'phantom_assassin'
+  | 'invoker';
 
 export type ItemId = 'crystalys' | 'desolator' | 'maelstrom' | 'agh_shard';
 
@@ -11,6 +21,42 @@ export type SpellId = 'laguna' | 'frost_nova' | 'glyph';
 export type CreepType = 'melee' | 'wolf' | 'siege' | 'acolyte' | 'roshan';
 
 export type TileKind = 'pad' | 'lane' | 'forest' | 'river' | 'spawn' | 'ancient';
+
+export type TargetPriority = 'first' | 'last' | 'strong' | 'close';
+
+export type TacticalPingKind = 'alert' | 'danger' | 'build' | 'defend';
+
+export interface TacticalPing {
+  id: number;
+  x: number;
+  y: number;
+  col: number;
+  row: number;
+  kind: TacticalPingKind;
+  label: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export type DifficultyLevel = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyDef {
+  id: DifficultyLevel;
+  label: string;
+  creepHpMultiplier: number;
+  goldMultiplier: number;
+  summary: string;
+}
+
+export type MusicTrackId = 'auto' | 'radiant_vigil' | 'dire_approach' | 'roshan_sanctum';
+
+export interface AudioSettings {
+  musicEnabled: boolean;
+  musicVolume: number; // 0..1
+  musicTrack: MusicTrackId;
+  sfxEnabled: boolean;
+}
 
 export interface GridCoord {
   col: number;
@@ -32,6 +78,10 @@ export interface HeroDef {
   slowDuration: number;
   stunDuration: number;
   armorPierce: number; // 0..1 fraction ignored
+  critChance?: number;
+  critMultiplier?: number;
+  chainTargets?: number;
+  chainDamage?: number;
   accentColor: string;
   projectileColor: string;
   portraitSrc: string;
@@ -72,10 +122,14 @@ export interface Tower {
   col: number;
   row: number;
   level: 1 | 2 | 3;
+  xp: number;
+  levelUpTimer: number;
   items: ItemId[];
   cooldown: number;
   angle: number;
   recoil: number; // 0..1 animation decay
+  targetPriority: TargetPriority;
+  activeTargetId?: number | null;
   kills: number;
   totalDamage: number;
 }
@@ -88,6 +142,7 @@ export interface Creep {
   y: number; // in tile space (row + 0.5)
   waypointIdx: number;
   hp: number;
+  displayHp?: number;
   maxHp: number;
   armor: number;
   armorShred: number;
@@ -150,11 +205,26 @@ export interface ShockwaveRing {
   maxLife: number;
 }
 
+export type FloatingTextKind =
+  | 'damage'
+  | 'crit'
+  | 'amplified'
+  | 'resisted'
+  | 'splash'
+  | 'lightning'
+  | 'spell'
+  | 'gold';
+
 export interface FloatingText {
   x: number;
   y: number;
+  vx?: number;
+  vy?: number;
   text: string;
+  subText?: string;
   color: string;
+  strokeColor?: string;
+  kind?: FloatingTextKind;
   life: number;
   maxLife: number;
   scale: number;
@@ -211,12 +281,24 @@ export interface HudSnapshot {
   totalWaves: number;
   endlessMode: boolean;
   waveActive: boolean;
+  nextWaveTimer: number;
+  nextWaveDuration: number;
   creepsRemaining: number;
+  bossCreep: {
+    name: string;
+    hp: number;
+    maxHp: number;
+    armor: number;
+    armorShred: number;
+  } | null;
   kills: number;
   score: number;
   bestScore: number;
   speedMultiplier: 1 | 2;
+  difficulty: DifficultyLevel;
   muted: boolean;
+  showDamageNumbers: boolean;
+  audioSettings: AudioSettings;
   selectedBuildHero: HeroId | null;
   selectedTower: Tower | null;
   targetingSpell: SpellId | null;
@@ -225,9 +307,19 @@ export interface HudSnapshot {
   towersCount: number;
   elapsedSeconds: number;
   statusMessage: string | null;
+  recentLevelUp: HeroLevelUpNotice | null;
+  tacticalPings: TacticalPing[];
   goldByWave: WaveGoldEntry[];
   careerProgress: CareerProgress;
   unlockedAchievements: UnlockedAchievementMap;
+}
+
+export interface HeroLevelUpNotice {
+  towerId: number;
+  heroId: HeroId;
+  heroName: string;
+  newLevel: 2 | 3;
+  remainingSec: number;
 }
 
 export interface ForgedImage {

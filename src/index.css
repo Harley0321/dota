@@ -36,6 +36,40 @@
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
 }
 
+@keyframes level-sparkle-twinkle {
+  0%, 100% {
+    transform: scale(0.75) rotate(0deg);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.2) rotate(45deg);
+    opacity: 1;
+  }
+}
+
+@keyframes level-up-pop {
+  0% {
+    transform: translateY(4px) scale(0.92);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(0) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-level-sparkle {
+  animation: level-sparkle-twinkle 0.95s ease-in-out infinite;
+}
+
+.animate-level-up-pop {
+  animation: level-up-pop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

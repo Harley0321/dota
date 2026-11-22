@@ -6,12 +6,23 @@ import {
 } from './components/AchievementToastOverlay';
 import { BattleHud } from './components/BattleHud';
 import { OutcomeModal } from './components/OutcomeModal';
+import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { ACHIEVEMENT_CATALOG, type AchievementId } from './game/achievements';
+import { gameAudio } from './game/audio';
 import { GRID_COLS, GRID_ROWS, HERO_BY_ID, HERO_LIST } from './game/data';
 import { GameEngine } from './game/engine';
+import { ambientMusic } from './game/music';
 import { computeBoardViewport, renderBattlefield } from './game/renderer';
-import type { HeroId, HudSnapshot, ItemId, SpellId } from './game/types';
+import type {
+  AudioSettings,
+  DifficultyLevel,
+  HeroId,
+  HudSnapshot,
+  ItemId,
+  SpellId,
+  TargetPriority,
+} from './game/types';
 
 const ArcaneForgeModal = lazy(() =>
   import('./components/ArcaneForgeModal').then((m) => ({
@@ -41,8 +52,26 @@ function computeHudDigest(engine: GameEngine): string {
   for (const g of engine.goldByWave) {
     earnedTotal += g.totalGold;
   }
+  let bossHpDigest = 0;
+  let bossArmorShred = 0;
+  for (const c of engine.creeps) {
+    if (!c.dead && !c.reachedEnd && c.type === 'roshan') {
+      bossHpDigest += Math.round(c.hp);
+      bossArmorShred = Math.max(bossArmorShred, c.armorShred);
+    }
+  }
   const unlockedCount = Object.keys(engine.unlockedAchievements).length;
-  return `${engine.phase}|${engine.gold}|${earnedTotal}|${engine.ancientHp}|${engine.wave}|${engine.endlessMode ? 1 : 0}|${engine.waveActive}|${living}|${engine.kills}|${engine.careerProgress.lifetimeKills}|${unlockedCount}|${engine.towers.length}|${engine.selectedTowerId}|${sel?.level ?? 0}|${sel?.items.length ?? 0}|${engine.selectedBuildHero}|${engine.targetingSpell}|${engine.speedMultiplier}|${engine.muted}|${cdQ}|${cdW}|${cdE}|${glyphOn}|${engine.statusMessage ?? ''}`;
+  const nextWaveCd = engine.nextWaveTimer > 0 ? engine.nextWaveTimer.toFixed(1) : '0';
+  const selXp = sel?.xp ?? 0;
+  const selLvlUp = sel && sel.levelUpTimer > 0 ? 1 : 0;
+  const recentLvlUp = engine.recentLevelUp
+    ? `${engine.recentLevelUp.towerId}:${engine.recentLevelUp.newLevel}`
+    : '';
+  const pingDigest = engine.tacticalPings
+    .map((p) => `${p.id}:${Math.ceil(p.life)}`)
+    .join(',');
+  const { musicEnabled, musicVolume, musicTrack, sfxEnabled } = engine.audioSettings;
+  return `${engine.phase}|${engine.gold}|${earnedTotal}|${engine.ancientHp}|${engine.wave}|${engine.endlessMode ? 1 : 0}|${engine.waveActive}|${nextWaveCd}|${living}|${bossHpDigest}|${bossArmorShred}|${engine.kills}|${engine.careerProgress.lifetimeKills}|${unlockedCount}|${engine.towers.length}|${engine.selectedTowerId}|${sel?.level ?? 0}|${selXp}|${selLvlUp}|${recentLvlUp}|${pingDigest}|${sel?.targetPriority ?? ''}|${sel?.items.length ?? 0}|${sel?.kills ?? 0}|${Math.round(sel?.totalDamage ?? 0)}|${engine.selectedBuildHero}|${engine.targetingSpell}|${engine.speedMultiplier}|${engine.difficulty}|${engine.muted}|${engine.showDamageNumbers ? 1 : 0}|${musicEnabled ? 1 : 0}|${musicVolume.toFixed(2)}|${musicTrack}|${sfxEnabled ? 1 : 0}|${cdQ}|${cdW}|${cdE}|${glyphOn}|${engine.statusMessage ?? ''}`;
 }
 
 export default function App() {
@@ -63,6 +92,7 @@ export default function App() {
   );
   const [forgeOpen, setForgeOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [achievementToasts, setAchievementToasts] = useState<ActiveAchievementToast[]>([]);
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [customPortraits, setCustomPortraits] = useState<
@@ -75,6 +105,9 @@ export default function App() {
   forgeOpenRef.current = forgeOpen;
   const achievementsOpenRef = useRef(achievementsOpen);
   achievementsOpenRef.current = achievementsOpen;
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
+  const pausedBySettingsRef = useRef(false);
   const hudCollapsedRef = useRef(hudCollapsed);
   const needsStaticRedrawRef = useRef(true);
   const seenUnlockedRef = useRef<Set<AchievementId>>(
@@ -164,6 +197,8 @@ export default function App() {
 
   const handleStartBattle = useCallback(() => {
     const engine = engineRef.current!;
+    gameAudio.unlock();
+    pausedBySettingsRef.current = false;
     engine.resetMatch(true);
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -174,6 +209,7 @@ export default function App() {
 
   const handlePauseToggle = useCallback(() => {
     const engine = engineRef.current!;
+    pausedBySettingsRef.current = false;
     if (engine.phase === 'playing') {
       engine.phase = 'paused';
     } else if (engine.phase === 'paused') {
@@ -191,6 +227,103 @@ export default function App() {
     }
     setForgeOpen(true);
   }, [syncHud]);
+
+  const handleOpenSettings = useCallback(() => {
+    const engine = engineRef.current!;
+    gameAudio.unlock();
+    if (engine.phase === 'playing') {
+      engine.phase = 'paused';
+      pausedBySettingsRef.current = true;
+      syncHud();
+    } else {
+      pausedBySettingsRef.current = false;
+    }
+    setSettingsOpen(true);
+  }, [syncHud]);
+
+  const handleCloseSettings = useCallback(() => {
+    const engine = engineRef.current!;
+    setSettingsOpen(false);
+    if (pausedBySettingsRef.current && engine.phase === 'paused') {
+      pausedBySettingsRef.current = false;
+      engine.phase = 'playing';
+      canvasRef.current?.focus();
+      syncHud();
+    } else {
+      pausedBySettingsRef.current = false;
+    }
+  }, [syncHud]);
+
+  const handleUpdateAudioSettings = useCallback(
+    (patch: Partial<AudioSettings>) => {
+      gameAudio.unlock();
+      engineRef.current!.updateAudioSettings(patch);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleChangeDifficulty = useCallback(
+    (difficulty: DifficultyLevel) => {
+      engineRef.current!.setDifficulty(difficulty);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  // Sync ambient background music loop with gameplay state & settings
+  useEffect(() => {
+    const shouldPlay =
+      !hud.muted &&
+      hud.audioSettings.musicEnabled &&
+      (hud.phase === 'playing' || hud.phase === 'paused' || settingsOpen);
+
+    const syncMusic = () => {
+      ambientMusic.sync({
+        shouldPlay,
+        ducked: hud.phase === 'paused' && !settingsOpen,
+        trackId: hud.audioSettings.musicTrack,
+        volume: hud.audioSettings.musicVolume,
+        wave: hud.wave,
+        waveActive: hud.waveActive,
+      });
+    };
+
+    syncMusic();
+
+    if (!shouldPlay) return;
+
+    const unlockAndSync = () => {
+      const ctx = gameAudio.unlock();
+      if (ctx && ctx.state === 'suspended') {
+        void ctx.resume().then(syncMusic).catch(() => {});
+      } else {
+        syncMusic();
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockAndSync, { passive: true });
+    window.addEventListener('keydown', unlockAndSync);
+    return () => {
+      window.removeEventListener('pointerdown', unlockAndSync);
+      window.removeEventListener('keydown', unlockAndSync);
+    };
+  }, [
+    hud.muted,
+    hud.audioSettings.musicEnabled,
+    hud.audioSettings.musicVolume,
+    hud.audioSettings.musicTrack,
+    hud.phase,
+    hud.wave,
+    hud.waveActive,
+    settingsOpen,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      ambientMusic.stop();
+    };
+  }, []);
 
   // Main 60Hz simulation & canvas render loop (mounted once)
   useEffect(() => {
@@ -299,6 +432,13 @@ export default function App() {
         return;
       }
 
+      if (settingsOpenRef.current) {
+        if (e.key === 'Escape') {
+          handleCloseSettings();
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -350,17 +490,9 @@ export default function App() {
 
       if (engine.phase !== 'playing') return;
 
-      if (e.key === '1') {
-        engine.selectHeroToBuild('storm_knight');
-        syncHud();
-      } else if (e.key === '2') {
-        engine.selectHeroToBuild('flame_weaver');
-        syncHud();
-      } else if (e.key === '3') {
-        engine.selectHeroToBuild('frost_ranger');
-        syncHud();
-      } else if (e.key === '4') {
-        engine.selectHeroToBuild('earthwarden');
+      const hotkeyHero = HERO_LIST.find((h) => h.hotkey === e.key);
+      if (hotkeyHero) {
+        engine.selectHeroToBuild(hotkeyHero.id);
         syncHud();
       } else if (e.key === 'q' || e.key === 'Q') {
         engine.beginSpellTargeting('laguna');
@@ -371,6 +503,9 @@ export default function App() {
       } else if (e.key === 'e' || e.key === 'E') {
         engine.beginSpellTargeting('glyph');
         syncHud();
+      } else if ((e.key === 't' || e.key === 'T') && engine.selectedTowerId !== null) {
+        engine.cycleSelectedTowerPriority();
+        syncHud();
       } else if (e.key === ' ') {
         e.preventDefault();
         engine.startNextWave();
@@ -380,7 +515,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handlePauseToggle, handleStartBattle, syncHud]);
+  }, [handleCloseSettings, handlePauseToggle, handleStartBattle, syncHud]);
 
   const screenToTile = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -432,6 +567,19 @@ export default function App() {
           engineRef.current!.handleTileClick(hit.col, hit.row, hit.exactX, hit.exactY);
           syncHud();
         }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          gameAudio.unlock();
+          const hit = screenToTile(e.clientX, e.clientY);
+          if (!hit) return;
+          engineRef.current!.placeTacticalPing(
+            hit.exactX,
+            hit.exactY,
+            e.shiftKey ? 'danger' : undefined,
+          );
+          needsStaticRedrawRef.current = true;
+          syncHud();
+        }}
         className="block h-full w-full outline-none cursor-crosshair"
       />
 
@@ -443,6 +591,7 @@ export default function App() {
           onStart={handleStartBattle}
           onOpenForge={handleOpenForge}
           onOpenAchievements={() => setAchievementsOpen(true)}
+          onOpenSettings={handleOpenSettings}
         />
       )}
 
@@ -476,6 +625,7 @@ export default function App() {
           onRestart={handleStartBattle}
           onOpenForge={handleOpenForge}
           onOpenAchievements={() => setAchievementsOpen(true)}
+          onOpenSettings={handleOpenSettings}
           onUpgradeTower={() => {
             engineRef.current!.upgradeSelectedTower();
             syncHud();
@@ -486,6 +636,14 @@ export default function App() {
           }}
           onSellTower={() => {
             engineRef.current!.sellSelectedTower();
+            syncHud();
+          }}
+          onSetTowerPriority={(priority: TargetPriority) => {
+            engineRef.current!.setSelectedTowerPriority(priority);
+            syncHud();
+          }}
+          onFocusTower={(towerId: number) => {
+            engineRef.current!.selectTower(towerId);
             syncHud();
           }}
           onCloseTowerInspector={() => {
@@ -509,6 +667,7 @@ export default function App() {
           engineRef.current!.continueEndless();
           syncHud();
         }}
+        onOpenSettings={handleOpenSettings}
         onBackToTitle={() => {
           engineRef.current!.resetMatch(false);
           syncHud();
@@ -520,6 +679,28 @@ export default function App() {
         progress={hud.careerProgress}
         unlocked={hud.unlockedAchievements}
         onClose={() => setAchievementsOpen(false)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        phase={hud.phase}
+        wave={hud.wave}
+        waveActive={hud.waveActive}
+        difficulty={hud.difficulty}
+        muted={hud.muted}
+        showDamageNumbers={hud.showDamageNumbers}
+        audioSettings={hud.audioSettings}
+        onChangeDifficulty={handleChangeDifficulty}
+        onUpdateAudioSettings={handleUpdateAudioSettings}
+        onToggleMute={() => {
+          engineRef.current!.toggleMute();
+          syncHud();
+        }}
+        onToggleDamageNumbers={() => {
+          engineRef.current!.setShowDamageNumbers(!engineRef.current!.showDamageNumbers);
+          syncHud();
+        }}
+        onClose={handleCloseSettings}
       />
 
       {forgeOpen && (

@@ -11,8 +11,8 @@ const spriteCache = new Map<string, CachedCreepSpritePair>();
 export function getCreepSprite(type: CreepType, radiusPx: number): CachedCreepSpritePair | null {
   if (typeof document === 'undefined') return null;
 
-  // Bucket size to nearest 4px (min 40px canvas for crisp silhouette detail)
-  const rawSize = Math.max(40, Math.round(radiusPx * 3.1));
+  // Bucket size to nearest 4px (min 48px canvas for crisp silhouette detail)
+  const rawSize = Math.max(48, Math.round(radiusPx * 3.2));
   const size = Math.ceil(rawSize / 4) * 4;
   const key = `${type}_${size}`;
 
@@ -129,12 +129,19 @@ function paintDireGhoul(ctx: CanvasRenderingContext2D, u: number) {
     ctx.stroke();
   }
 
-  // Corrupted toxic-green dorsal armor fissure
+  // Corrupted toxic-green dorsal armor fissure & Dire crimson back-plate
+  ctx.fillStyle = '#3f3f46';
+  ctx.beginPath();
+  ctx.ellipse(-u * 0.2, 0, u * 0.36, u * 0.38, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.strokeStyle = '#84cc16';
   ctx.lineWidth = Math.max(1.2, u * 0.09);
   ctx.beginPath();
-  ctx.moveTo(-u * 0.55, 0);
-  ctx.lineTo(-u * 0.15, 0);
+  ctx.moveTo(-u * 0.56, 0);
+  ctx.lineTo(-u * 0.08, 0);
+  ctx.moveTo(-u * 0.32, -u * 0.18);
+  ctx.lineTo(-u * 0.16, 0);
+  ctx.lineTo(-u * 0.32, u * 0.18);
   ctx.stroke();
 
   // Horned iron helm
@@ -305,14 +312,21 @@ function paintDireCatapult(ctx: CanvasRenderingContext2D, u: number) {
   ctx.fill();
   ctx.stroke();
 
-  // Glowing fel-green blight payload orb in catapult cradle
+  // Glowing fel-green blight payload orb in catapult cradle with volcanic cracks
+  ctx.fillStyle = '#16a34a';
+  ctx.strokeStyle = '#052e16';
+  ctx.lineWidth = Math.max(1.1, u * 0.07);
+  ctx.beginPath();
+  ctx.arc(-u * 0.42, 0, u * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#4ade80';
   ctx.beginPath();
-  ctx.arc(-u * 0.42, 0, u * 0.28, 0, Math.PI * 2);
+  ctx.arc(-u * 0.42, 0, u * 0.22, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#ecfccb';
   ctx.beginPath();
-  ctx.arc(-u * 0.38, -u * 0.06, u * 0.11, 0, Math.PI * 2);
+  ctx.arc(-u * 0.36, -u * 0.07, u * 0.1, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -416,16 +430,28 @@ function paintRoshanBoss(ctx: CanvasRenderingContext2D, u: number) {
   ctx.fill();
   ctx.stroke();
 
-  // Rugged dorsal rock armor ridge & fiery amber magma fissures
+  // Rugged dorsal rock armor ridge & fiery amber magma fissures + Aegis crest
+  ctx.fillStyle = '#292524';
+  ctx.beginPath();
+  ctx.moveTo(u * 0.18, 0);
+  ctx.lineTo(-u * 0.18, -u * 0.38);
+  ctx.lineTo(-u * 0.54, 0);
+  ctx.lineTo(-u * 0.18, u * 0.38);
+  ctx.closePath();
+  ctx.fill();
   ctx.strokeStyle = '#f97316';
   ctx.lineWidth = Math.max(1.6, u * 0.08);
   ctx.beginPath();
-  ctx.moveTo(-u * 0.68, 0);
-  ctx.lineTo(-u * 0.15, 0);
-  ctx.lineTo(u * 0.06, -u * 0.32);
-  ctx.moveTo(-u * 0.15, 0);
-  ctx.lineTo(u * 0.06, u * 0.32);
+  ctx.moveTo(-u * 0.72, 0);
+  ctx.lineTo(-u * 0.12, 0);
+  ctx.lineTo(u * 0.1, -u * 0.36);
+  ctx.moveTo(-u * 0.12, 0);
+  ctx.lineTo(u * 0.1, u * 0.36);
   ctx.stroke();
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(-u * 0.18, 0, u * 0.11, 0, Math.PI * 2);
+  ctx.fill();
 
   // Hulking rocky brow / head
   ctx.fillStyle = '#292524';

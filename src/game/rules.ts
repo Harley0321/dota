@@ -1,10 +1,20 @@
-import { CREEP_BASE_STATS, GRID_COLS, GRID_ROWS, HERO_BY_ID, ITEM_BY_ID, TOTAL_WAVES } from './data';
+import {
+  CREEP_BASE_STATS,
+  DIFFICULTY_BY_ID,
+  GRID_COLS,
+  GRID_ROWS,
+  HERO_BY_ID,
+  ITEM_BY_ID,
+  TOTAL_WAVES,
+} from './data';
 import type {
   ComputedTowerStats,
   Creep,
   CreepType,
+  DifficultyLevel,
   HeroDef,
   ItemId,
+  TargetPriority,
   TileKind,
   Tower,
   WaveGoldEntry,
@@ -43,6 +53,39 @@ export function getUpgradeCost(hero: HeroDef, currentLevel: 1 | 2 | 3): number |
   return null;
 }
 
+export function getXpForNextLevel(currentLevel: 1 | 2 | 3): number {
+  if (currentLevel === 1) return 140;
+  if (currentLevel === 2) return 320;
+  return 0;
+}
+
+export function applyHeroXpGain(
+  currentLevel: 1 | 2 | 3,
+  currentXp: number,
+  gainedXp: number,
+): { level: 1 | 2 | 3; xp: number; leveledUp: boolean } {
+  if (currentLevel >= 3) {
+    return { level: 3, xp: 0, leveledUp: false };
+  }
+  let level: 1 | 2 | 3 = currentLevel;
+  let xp = Math.max(0, currentXp) + Math.max(0, gainedXp);
+  let leveledUp = false;
+
+  while (level < 3) {
+    const req = getXpForNextLevel(level);
+    if (req <= 0 || xp < req) break;
+    xp -= req;
+    level = (level + 1) as 2 | 3;
+    leveledUp = true;
+  }
+
+  if (level >= 3) {
+    xp = 0;
+  }
+
+  return { level, xp, leveledUp };
+}
+
 export function getSellValue(hero: HeroDef, level: 1 | 2 | 3, items: ItemId[]): number {
   let invested = hero.cost;
   if (level >= 2) invested += Math.round(hero.cost * 0.85);
@@ -66,11 +109,11 @@ export function calculateTowerStats(
   let bonusDamage = 0;
   let bonusAttackSpeedPct = 0;
   let bonusRange = 0;
-  let critChance = 0;
-  let critMultiplier = 1;
+  let critChance = hero.critChance ?? 0;
+  let critMultiplier = hero.critMultiplier ?? 1;
   let armorShred = 0;
-  let chainTargets = 0;
-  let chainDamage = 0;
+  let chainTargets = hero.chainTargets ?? 0;
+  let chainDamage = hero.chainDamage ?? 0;
 
   for (const itemId of items) {
     const item = ITEM_BY_ID[itemId];
@@ -83,7 +126,7 @@ export function calculateTowerStats(
     }
     armorShred = Math.max(armorShred, item.armorShred);
     chainTargets += item.chainTargets;
-    chainDamage += item.chainDamage;
+    chainDamage = Math.max(chainDamage, item.chainDamage);
   }
 
   const glyphSpeedMult = glyphActive ? 1.55 : 1;
@@ -118,6 +161,48 @@ export function calculateDamageAfterArmor(
   const mitigation = (0.06 * effectiveArmor) / (1 + 0.06 * Math.abs(effectiveArmor));
   const multiplier = Math.max(0.25, Math.min(1.4, 1 - mitigation));
   return Math.max(1, Math.round(rawDamage * multiplier));
+}
+
+export function calculateHeroDps(stats: ComputedTowerStats): number {
+  const critFactor = 1 + stats.critChance * Math.max(0, stats.critMultiplier - 1);
+  const directDps = stats.damage * critFactor * stats.attackRate;
+  const chainBonusDps =
+    stats.chainTargets > 0 ? stats.chainDamage * stats.chainTargets * 0.45 * stats.attackRate : 0;
+  return Math.round(directDps + chainBonusDps);
+}
+
+export function selectTowerTarget(
+  towerX: number,
+  towerY: number,
+  range: number,
+  priority: TargetPriority,
+  creeps: Creep[],
+): Creep | null {
+  let bestTarget: Creep | null = null;
+  let bestScore = -Infinity;
+
+  for (const creep of creeps) {
+    if (creep.dead || creep.reachedEnd) continue;
+    const dist = Math.hypot(creep.x - towerX, creep.y - towerY);
+    if (dist > range) continue;
+
+    const laneProgress = creep.waypointIdx * 100 - dist;
+    let score = laneProgress;
+    if (priority === 'last') {
+      score = -laneProgress;
+    } else if (priority === 'strong') {
+      score = (creep.type === 'roshan' ? 1_000_000 : 0) + creep.hp * 10 + creep.armor * 50 + laneProgress * 0.01;
+    } else if (priority === 'close') {
+      score = -dist;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestTarget = creep;
+    }
+  }
+
+  return bestTarget;
 }
 
 export function createWavePlan(waveNumber: number): WaveSpawnEntry[] {
@@ -191,15 +276,121 @@ export function createWavePlan(waveNumber: number): WaveSpawnEntry[] {
   ];
 }
 
+export interface NextWavePreview {
+  wave: number;
+  featuredType: CreepType;
+  featuredName: string;
+  shortName: string;
+  traitHint: string;
+  counterTip: string;
+  compositionText: string;
+  totalCreeps: number;
+}
+
+const CREEP_THREAT_PRIORITY: CreepType[] = ['roshan', 'siege', 'acolyte', 'wolf', 'melee'];
+
+const CREEP_SHORT_LABEL: Record<
+  CreepType,
+  { shortName: string; traitHint: string; counterTip: string }
+> = {
+  melee: {
+    shortName: 'Ghoul',
+    traitHint: 'Balanced Swarm',
+    counterTip: 'Deploy Sven, Crystal Maiden, or Invoker for AoE cleave & splash.',
+  },
+  wolf: {
+    shortName: 'Stalker',
+    traitHint: 'Fast Sprinter',
+    counterTip: 'Use Drow Ranger or Crystal Maiden to slow sprints before lane turns.',
+  },
+  acolyte: {
+    shortName: 'Acolyte',
+    traitHint: 'Heals Allies',
+    counterTip: 'Set Sniper or PA to Strong, or burst packs with Laguna Blade.',
+  },
+  siege: {
+    shortName: 'Catapult',
+    traitHint: 'High Armor (7)',
+    counterTip: 'Counter high armor with Lina, Zeus, Invoker, or Desolator shred.',
+  },
+  roshan: {
+    shortName: 'Roshan',
+    traitHint: 'Boss · Dispel',
+    counterTip: 'Boss dispels slows with Roar. Combine Desolator, Sniper & Earthshaker stuns.',
+  },
+};
+
+export function getWaveCounterTip(featuredType: CreepType): string {
+  return CREEP_SHORT_LABEL[featuredType].counterTip;
+}
+
+export function getNextWavePreview(
+  currentWave: number,
+  totalWaves = TOTAL_WAVES,
+  endlessMode = false,
+): NextWavePreview | null {
+  const nextWave = currentWave + 1;
+  if (!endlessMode && nextWave > totalWaves) {
+    return null;
+  }
+
+  const plan = createWavePlan(nextWave);
+  const counts = new Map<CreepType, number>();
+  let totalCreeps = 0;
+  for (const entry of plan) {
+    if (entry.count <= 0) continue;
+    counts.set(entry.type, (counts.get(entry.type) ?? 0) + entry.count);
+    totalCreeps += entry.count;
+  }
+
+  const featuredType =
+    CREEP_THREAT_PRIORITY.find((type) => (counts.get(type) ?? 0) > 0) ?? 'melee';
+  const meta = CREEP_SHORT_LABEL[featuredType];
+  const compositionText = Array.from(counts.entries())
+    .map(([type, count]) => `${count}x ${CREEP_BASE_STATS[type].name}`)
+    .join(' · ');
+
+  return {
+    wave: nextWave,
+    featuredType,
+    featuredName: CREEP_BASE_STATS[featuredType].name,
+    shortName: meta.shortName,
+    traitHint: meta.traitHint,
+    counterTip: meta.counterTip,
+    compositionText,
+    totalCreeps,
+  };
+}
+
+export function scaleCreepBounty(
+  baseBounty: number,
+  difficulty: DifficultyLevel = 'normal',
+): number {
+  const mult = DIFFICULTY_BY_ID[difficulty].goldMultiplier;
+  return Math.max(1, Math.round(baseBounty * mult));
+}
+
+export function scaleWaveClearBonus(
+  waveNumber: number,
+  difficulty: DifficultyLevel = 'normal',
+): number {
+  const baseBonus = 30 + waveNumber * 8;
+  const mult = DIFFICULTY_BY_ID[difficulty].goldMultiplier;
+  return Math.max(1, Math.round(baseBonus * mult));
+}
+
 export function createCreepInstance(
   id: number,
   type: CreepType,
   hpScale: number,
   startX: number,
   startY: number,
+  difficulty: DifficultyLevel = 'normal',
 ): Creep {
   const base = CREEP_BASE_STATS[type];
-  const maxHp = Math.round(base.hp * hpScale);
+  const diff = DIFFICULTY_BY_ID[difficulty];
+  const maxHp = Math.max(1, Math.round(base.hp * hpScale * diff.creepHpMultiplier));
+  const bounty = scaleCreepBounty(base.bounty, difficulty);
   return {
     id,
     type,
@@ -208,11 +399,12 @@ export function createCreepInstance(
     y: startY,
     waypointIdx: 1,
     hp: maxHp,
+    displayHp: maxHp,
     maxHp,
     armor: base.armor,
     armorShred: 0,
     speed: base.speed,
-    bounty: base.bounty,
+    bounty,
     ancientDamage: base.ancientDamage,
     radius: base.radius,
     slowTimer: 0,
@@ -271,10 +463,10 @@ export function computeBoardViewport(
   const bottomPad = hudCollapsed
     ? 14
     : isShortHeight
-      ? 58
+      ? 76
       : isNarrow
-        ? 104
-        : 68;
+        ? 172
+        : 120;
   const sidePad = isNarrow ? 8 : 24;
   const marginScale = isNarrow || isShortHeight ? 0.97 : 0.93;
 

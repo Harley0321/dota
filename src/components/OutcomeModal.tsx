@@ -1,5 +1,6 @@
 import React from 'react';
-import { FastForward, Play, RotateCcw, ShieldAlert, Trophy } from 'lucide-react';
+import { FastForward, Play, RotateCcw, Settings, ShieldAlert, Trophy } from 'lucide-react';
+import { DIFFICULTY_BY_ID } from '../game/data';
 import type { HudSnapshot } from '../game/types';
 
 interface OutcomeModalProps {
@@ -7,6 +8,7 @@ interface OutcomeModalProps {
   onResume: () => void;
   onRestart: () => void;
   onContinueEndless: () => void;
+  onOpenSettings: () => void;
   onBackToTitle: () => void;
 }
 
@@ -15,6 +17,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
   onResume,
   onRestart,
   onContinueEndless,
+  onOpenSettings,
   onBackToTitle,
 }) => {
   if (hud.phase !== 'paused' && hud.phase !== 'victory' && hud.phase !== 'gameover') {
@@ -59,6 +62,16 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               ? 'Adjust your strategy or resume the battle when ready.'
               : 'The Dire swarm overwhelmed the Radiant Shrine.'}
         </p>
+
+        <div className="mt-2 text-xs font-medium text-slate-400">
+          Difficulty <span aria-hidden="true">·</span>{' '}
+          <span className="font-semibold text-amber-300">
+            {DIFFICULTY_BY_ID[hud.difficulty].label}
+          </span>{' '}
+          <span className="text-slate-500">
+            ({DIFFICULTY_BY_ID[hud.difficulty].summary})
+          </span>
+        </div>
 
         <div className="mt-5 grid grid-cols-3 gap-2.5">
           <div className="rounded-lg border border-slate-800 bg-[#0b0f18] p-3">
@@ -120,6 +133,17 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-700 whitespace-nowrap cursor-pointer"
             >
               {isVictory ? 'Play Again' : 'Restart'}
+            </button>
+          )}
+
+          {isPaused && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+            >
+              <Settings className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              <span>Settings</span>
             </button>
           )}
 
