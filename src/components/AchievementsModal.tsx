@@ -24,7 +24,7 @@ const FILTER_TABS: Array<{ id: FilterTab; label: string }> = [
   { id: 'tactics', label: 'Tactics' },
 ];
 
-export const AchievementsModal: React.FC<AchievementsModalProps> = ({
+export const AchievementsModal: React.FC<AchievementsModalProps> = React.memo(({
   open,
   progress,
   unlocked,
@@ -202,4 +202,4 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
       </div>
     </div>
   );
-};
+});

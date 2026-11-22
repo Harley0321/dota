@@ -4,7 +4,11 @@ import {
   GRID_COLS,
   GRID_ROWS,
   HERO_BY_ID,
+  HERO_SYNERGIES,
+  HERO_TALENT_TREES,
   ITEM_BY_ID,
+  ITEM_RECIPES,
+  PERK_LIST,
   TOTAL_WAVES,
 } from './data';
 import type {
@@ -12,14 +16,77 @@ import type {
   Creep,
   CreepType,
   DifficultyLevel,
+  GameModeId,
+  GridCoord,
   HeroDef,
+  HeroSynergyDef,
   ItemId,
+  ItemRecipeDef,
+  MasteryRanks,
+  PerkId,
+  StageDef,
+  TalentBranchChoice,
   TargetPriority,
   TileKind,
   Tower,
   WaveGoldEntry,
   WaveSpawnEntry,
 } from './types';
+
+export function validateStageDefinition(stage: StageDef): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (stage.rawMap.length !== GRID_ROWS || stage.grid.length !== GRID_ROWS) {
+    errors.push(`Stage ${stage.id}: expected ${GRID_ROWS} rows`);
+  }
+  for (let r = 0; r < stage.rawMap.length; r++) {
+    if (stage.rawMap[r].length !== GRID_COLS || stage.grid[r]?.length !== GRID_COLS) {
+      errors.push(`Stage ${stage.id}: row ${r} expected ${GRID_COLS} cols`);
+    }
+  }
+  if (stage.lanes.length === 0) {
+    errors.push(`Stage ${stage.id}: must define at least 1 lane`);
+  }
+  stage.lanes.forEach((lane, laneIdx) => {
+    if (lane.length < 2) {
+      errors.push(`Stage ${stage.id} lane ${laneIdx}: needs >= 2 waypoints`);
+      return;
+    }
+    const start = lane[0];
+    const end = lane[lane.length - 1];
+    if (stage.grid[start.row]?.[start.col] !== 'spawn') {
+      errors.push(`Stage ${stage.id} lane ${laneIdx}: start (${start.col},${start.row}) is not spawn`);
+    }
+    if (stage.grid[end.row]?.[end.col] !== 'ancient') {
+      errors.push(`Stage ${stage.id} lane ${laneIdx}: end (${end.col},${end.row}) is not ancient`);
+    }
+    for (let i = 0; i < lane.length - 1; i++) {
+      const a = lane[i];
+      const b = lane[i + 1];
+      const dx = Math.sign(b.col - a.col);
+      const dy = Math.sign(b.row - a.row);
+      if (dx !== 0 && dy !== 0) {
+        errors.push(`Stage ${stage.id} lane ${laneIdx}: diagonal segment ${i} -> ${i + 1}`);
+        continue;
+      }
+      if (dx === 0 && dy === 0) {
+        errors.push(`Stage ${stage.id} lane ${laneIdx}: zero-length segment ${i}`);
+        continue;
+      }
+      let c = a.col;
+      let r = a.row;
+      while (true) {
+        const tile = stage.grid[r]?.[c];
+        if (tile !== 'lane' && tile !== 'spawn' && tile !== 'ancient') {
+          errors.push(`Stage ${stage.id} lane ${laneIdx}: tile (${c},${r}) is '${tile}', expected lane/spawn/ancient`);
+        }
+        if (c === b.col && r === b.row) break;
+        c += dx;
+        r += dy;
+      }
+    }
+  });
+  return { ok: errors.length === 0, errors };
+}
 
 export interface BoardViewport {
   offsetX: number;
@@ -96,58 +163,370 @@ export function getSellValue(hero: HeroDef, level: 1 | 2 | 3, items: ItemId[]): 
   return Math.round(invested * 0.7);
 }
 
+export function getItemSellValue(itemId: ItemId): number {
+  return Math.round(ITEM_BY_ID[itemId].cost * 0.7);
+}
+
+export function getAvailableItemRecipes(items: ItemId[]): ItemRecipeDef[] {
+  if (items.length < 2) return [];
+  const matches: ItemRecipeDef[] = [];
+  for (const recipe of ITEM_RECIPES) {
+    const [a, b] = recipe.ingredients;
+    if ((items.includes(a) && items.includes(b))) {
+      matches.push(recipe);
+    }
+  }
+  return matches;
+}
+
+export function isNightWave(wave: number): boolean {
+  if (wave <= 0) return false;
+  return Math.floor((wave - 1) / 2) % 2 === 1;
+}
+
+export function computeHeroSynergies(
+  towers: Pick<Tower, 'id' | 'heroId' | 'col' | 'row'>[],
+): Map<number, HeroSynergyDef[]> {
+  const result = new Map<number, HeroSynergyDef[]>();
+  for (const t of towers) {
+    result.set(t.id, []);
+  }
+  for (const syn of HERO_SYNERGIES) {
+    const [hA, hB] = syn.heroes;
+    const radSq = syn.radius * syn.radius;
+    for (let i = 0; i < towers.length; i++) {
+      const t1 = towers[i];
+      if (t1.heroId !== hA && t1.heroId !== hB) continue;
+      const partnerId = t1.heroId === hA ? hB : hA;
+      let hasPartner = false;
+      for (let j = 0; j < towers.length; j++) {
+        if (i === j) continue;
+        const t2 = towers[j];
+        if (t2.heroId !== partnerId) continue;
+        const dx = t2.col - t1.col;
+        const dy = t2.row - t1.row;
+        if (dx * dx + dy * dy <= radSq) {
+          hasPartner = true;
+          break;
+        }
+      }
+      if (hasPartner) {
+        result.get(t1.id)!.push(syn);
+      }
+    }
+  }
+  return result;
+}
+
+export function pickPerkDraftChoices(activePerks: PerkId[], count = 3): PerkId[] {
+  const owned = new Set(activePerks);
+  const pool = PERK_LIST.filter((p) => !owned.has(p.id)).map((p) => p.id);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  return pool.slice(0, count);
+}
+
+export function getNeutralCampSpots(grid: TileKind[][]): GridCoord[] {
+  const candidates: GridCoord[] = [];
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  for (let r = 1; r < GRID_ROWS - 1; r++) {
+    for (let c = 1; c < GRID_COLS - 1; c++) {
+      if (grid[r]?.[c] !== 'forest') continue;
+      const nearPadOrLane = dirs.some(([dc, dr]) => {
+        const t = grid[r + dr]?.[c + dc];
+        return t === 'lane' || t === 'pad';
+      });
+      if (nearPadOrLane) {
+        candidates.push({ col: c, row: r });
+      }
+    }
+  }
+  if (candidates.length === 0) return [];
+  if (candidates.length === 1) return [candidates[0]];
+  return [candidates[0], candidates[candidates.length - 1]];
+}
+
+export interface MasteryBonuses {
+  damageMult: number;
+  speedMult: number;
+  rangeBonus: number;
+  startingGoldBonus: number;
+  startingHpBonus: number;
+  spellCooldownMult: number;
+  spellDamageMult: number;
+  interestPct: number;
+  comboBonusMult: number;
+}
+
+export function computeMasteryBonuses(
+  ranks: MasteryRanks | null | undefined,
+  enabled: boolean,
+): MasteryBonuses {
+  if (!enabled || !ranks) {
+    return {
+      damageMult: 1,
+      speedMult: 1,
+      rangeBonus: 0,
+      startingGoldBonus: 0,
+      startingHpBonus: 0,
+      spellCooldownMult: 1,
+      spellDamageMult: 1,
+      interestPct: 0,
+      comboBonusMult: 0,
+    };
+  }
+  const combatRank = ranks.combat_training ?? 0;
+  const eagleRank = ranks.eagle_eye ?? 0;
+  const interestRank = ranks.treasury_interest ?? 0;
+  const warchestRank = ranks.war_chest ?? 0;
+  const arcaneRank = ranks.arcane_cdr ?? 0;
+  const comboRank = ranks.elemental_combo ?? 0;
+
+  return {
+    damageMult: 1 + combatRank * 0.08,
+    speedMult: 1 + eagleRank * 0.07,
+    rangeBonus: Number((eagleRank * 0.15).toFixed(2)),
+    startingGoldBonus: warchestRank * 45,
+    startingHpBonus: warchestRank,
+    spellCooldownMult: Math.max(0.55, 1 - arcaneRank * 0.12),
+    spellDamageMult: 1 + arcaneRank * 0.15,
+    interestPct: interestRank === 1 ? 0.04 : interestRank === 2 ? 0.07 : interestRank >= 3 ? 0.1 : 0,
+    comboBonusMult: comboRank === 1 ? 0.12 : comboRank === 2 ? 0.2 : comboRank >= 3 ? 0.28 : 0,
+  };
+}
+
+export function calculateInterestGold(bankedGold: number, interestPct: number): number {
+  if (interestPct <= 0 || bankedGold <= 0) return 0;
+  return Math.min(60, Math.floor(bankedGold * interestPct));
+}
+
+export function computeEarnedStars(ancientHp: number, maxAncientHp: number): number {
+  if (ancientHp <= 0) return 0;
+  if (ancientHp >= maxAncientHp) return 3;
+  if (ancientHp >= Math.ceil(maxAncientHp * 0.5)) return 2;
+  return 1;
+}
+
+export function getEffectiveStageLanes(
+  stage: StageDef,
+  reverseTrack: boolean,
+): GridCoord[][] {
+  if (!reverseTrack) return stage.lanes;
+  return stage.lanes.map((lane) => [...lane].reverse());
+}
+
+const TOWER_STATS_CACHE = new Map<string, ComputedTowerStats>();
+const TOWER_STATS_CACHE_LIMIT = 1024;
+
+export interface TowerStatsContext {
+  talentLv2?: TalentBranchChoice | null;
+  talentLv3?: TalentBranchChoice | null;
+  synergies?: HeroSynergyDef[];
+  perks?: PerkId[];
+  doubleDamageActive?: boolean;
+  hasteRuneActive?: boolean;
+  arcaneRuneActive?: boolean;
+  isNightTime?: boolean;
+  godStrengthActive?: boolean;
+}
+
 export function calculateTowerStats(
   hero: HeroDef,
   level: 1 | 2 | 3,
   items: ItemId[],
   glyphActive: boolean,
+  mastery?: Pick<MasteryBonuses, 'damageMult' | 'speedMult' | 'rangeBonus'>,
+  context?: TowerStatsContext,
 ): ComputedTowerStats {
+  const dmgMult = mastery?.damageMult ?? 1;
+  const spdMult = mastery?.speedMult ?? 1;
+  const rngBonus = mastery?.rangeBonus ?? 0;
+
+  const t2 = level >= 2 ? (context?.talentLv2 ?? null) : null;
+  const t3 = level >= 3 ? (context?.talentLv3 ?? null) : null;
+  const synKey = context?.synergies?.map((s) => s.id).join(',') ?? '';
+  const perkKey = context?.perks?.join(',') ?? '';
+  const dd = context?.doubleDamageActive ? 1 : 0;
+  const haste = context?.hasteRuneActive ? 1 : 0;
+  const arc = context?.arcaneRuneActive ? 1 : 0;
+  const night = context?.isNightTime ? 1 : 0;
+  const godStr = context?.godStrengthActive ? 1 : 0;
+
+  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}`;
+  const cached = TOWER_STATS_CACHE.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const levelDmgMult = level === 1 ? 1 : level === 2 ? 1.48 : 2.15;
   const levelRateMult = level === 1 ? 1 : level === 2 ? 1.12 : 1.26;
   const levelRangeBonus = level === 1 ? 0 : level === 2 ? 0.25 : 0.55;
 
   let bonusDamage = 0;
+  let bonusDamagePct = 0;
   let bonusAttackSpeedPct = 0;
   let bonusRange = 0;
+  let bonusSplashRadius = 0;
+  let bonusSlowPct = 0;
+  let slowDuration = hero.slowDuration;
+  let stunDuration = hero.stunDuration;
+  let armorPierce = hero.armorPierce;
   let critChance = hero.critChance ?? 0;
   let critMultiplier = hero.critMultiplier ?? 1;
   let armorShred = 0;
   let chainTargets = hero.chainTargets ?? 0;
   let chainDamage = hero.chainDamage ?? 0;
+  let trueSight = Boolean(hero.trueSight);
+  let ultCooldownMult = 1;
+  let killGoldBonus = 0;
 
-  for (const itemId of items) {
-    const item = ITEM_BY_ID[itemId];
+  for (let i = 0; i < items.length; i++) {
+    const item = ITEM_BY_ID[items[i]];
+    if (!item) continue;
     bonusDamage += item.bonusDamage;
     bonusAttackSpeedPct += item.bonusAttackSpeedPct;
     bonusRange += item.bonusRange;
     if (item.critChance > 0) {
-      critChance = Math.min(0.75, critChance + item.critChance);
+      critChance = Math.min(0.8, critChance + item.critChance);
       critMultiplier = Math.max(critMultiplier, item.critMultiplier);
     }
-    armorShred = Math.max(armorShred, item.armorShred);
+    if (item.armorShred > armorShred) armorShred = item.armorShred;
     chainTargets += item.chainTargets;
-    chainDamage = Math.max(chainDamage, item.chainDamage);
+    if (item.chainDamage > chainDamage) chainDamage = item.chainDamage;
+    if (item.armorPierce) armorPierce = Math.min(0.95, armorPierce + item.armorPierce);
+    if (item.trueStrike) trueSight = true;
+    if (item.killGoldBonus) killGoldBonus += item.killGoldBonus;
+    if (item.ultCdrPct) ultCooldownMult *= Math.max(0.5, 1 - item.ultCdrPct);
   }
 
-  const glyphSpeedMult = glyphActive ? 1.55 : 1;
+  // Apply branching Level 2 & Level 3 Talents
+  const tree = HERO_TALENT_TREES[hero.id];
+  const activeTalents = [
+    t2 ? tree.lv2[t2] : null,
+    t3 ? tree.lv3[t3] : null,
+  ];
+  for (const tal of activeTalents) {
+    if (!tal) continue;
+    if (tal.bonusDamagePct) bonusDamagePct += tal.bonusDamagePct;
+    if (tal.bonusAttackSpeedPct) bonusAttackSpeedPct += tal.bonusAttackSpeedPct;
+    if (tal.bonusRange) bonusRange += tal.bonusRange;
+    if (tal.bonusSplashRadius) bonusSplashRadius += tal.bonusSplashRadius;
+    if (tal.bonusSlowPct) {
+      bonusSlowPct += tal.bonusSlowPct;
+      if (slowDuration <= 0) slowDuration = 1.6;
+    }
+    if (tal.bonusStunDuration) stunDuration += tal.bonusStunDuration;
+    if (tal.bonusCritChance) {
+      critChance = Math.min(0.85, critChance + tal.bonusCritChance);
+      if (tal.bonusCritMultiplier) {
+        critMultiplier = Math.max(critMultiplier, tal.bonusCritMultiplier);
+      } else if (critMultiplier < 1.8) {
+        critMultiplier = 1.8;
+      }
+    }
+    if (tal.bonusArmorPierce) armorPierce = Math.min(0.95, armorPierce + tal.bonusArmorPierce);
+    if (tal.bonusChainTargets) chainTargets += tal.bonusChainTargets;
+    if (tal.bonusChainDamage) {
+      chainDamage = chainDamage > 0 ? chainDamage + tal.bonusChainDamage : tal.bonusChainDamage;
+    }
+    if (tal.grantTrueSight) trueSight = true;
+    if (tal.ultCooldownMult) ultCooldownMult *= tal.ultCooldownMult;
+  }
 
-  return {
-    damage: Math.round(hero.damage * levelDmgMult + bonusDamage),
+  // Apply Duo Synergies
+  if (context?.synergies) {
+    for (const syn of context.synergies) {
+      bonusDamagePct += syn.bonusDamagePct;
+      bonusAttackSpeedPct += syn.bonusAttackSpeedPct;
+      bonusRange += syn.bonusRange;
+      bonusSplashRadius += syn.bonusSplashRadius;
+      critChance = Math.min(0.85, critChance + syn.bonusCritChance);
+      if (syn.bonusCritChance > 0 && critMultiplier < 1.8) critMultiplier = 1.8;
+      armorPierce = Math.min(0.95, armorPierce + syn.bonusArmorPierce);
+      if (syn.ultCdrPct > 0) ultCooldownMult *= 1 - syn.ultCdrPct;
+    }
+  }
+
+  // Apply Roguelike Wave Perks
+  if (context?.perks) {
+    for (const perkId of context.perks) {
+      if (perkId === 'precision_aura') {
+        bonusDamagePct += 0.18;
+        bonusRange += 0.25;
+      } else if (perkId === 'arcane_surge') {
+        ultCooldownMult *= 0.78;
+      } else if (perkId === 'siege_breaker') {
+        armorPierce = Math.min(0.95, armorPierce + 0.25);
+      } else if (perkId === 'true_sight_beacon') {
+        trueSight = true;
+      } else if (perkId === 'crit_mastery') {
+        critChance = Math.min(0.85, critChance + 0.14);
+        critMultiplier = Math.max(critMultiplier, 2.0);
+      } else if (perkId === 'lightning_rod') {
+        chainTargets += 1;
+        chainDamage = Math.max(chainDamage, 24);
+      } else if (perkId === 'frostbite_aura') {
+        bonusSlowPct = Math.max(bonusSlowPct, 0.2);
+        slowDuration = Math.max(slowDuration, 1.8);
+      } else if (perkId === 'tactical_haste') {
+        bonusAttackSpeedPct += 0.22;
+      }
+    }
+  }
+
+  if (context?.doubleDamageActive) bonusDamagePct += 0.5;
+  if (context?.godStrengthActive) bonusDamagePct += 0.85;
+  if (context?.hasteRuneActive) bonusAttackSpeedPct += 0.45;
+  if (context?.arcaneRuneActive) ultCooldownMult *= 0.55;
+
+  // Day/Night cycle range adjustment (Day +8%, Night -10% unless True Sight)
+  const dayNightRangeMult =
+    context?.isNightTime === undefined
+      ? 1
+      : context.isNightTime
+        ? trueSight
+          ? 1
+          : 0.9
+        : 1.08;
+
+  const glyphSpeedMult = glyphActive ? 1.55 : 1;
+  const baseRange = hero.range + levelRangeBonus + bonusRange + rngBonus;
+
+  const computed: ComputedTowerStats = Object.freeze({
+    damage: Math.round((hero.damage * levelDmgMult + bonusDamage) * dmgMult * (1 + bonusDamagePct)),
     attackRate: Number(
-      (hero.attackRate * levelRateMult * (1 + bonusAttackSpeedPct) * glyphSpeedMult).toFixed(2),
+      (hero.attackRate * levelRateMult * (1 + bonusAttackSpeedPct) * glyphSpeedMult * spdMult).toFixed(2),
     ),
-    range: Number((hero.range + levelRangeBonus + bonusRange).toFixed(2)),
-    splashRadius: hero.splashRadius,
-    slowPct: hero.slowPct,
-    slowDuration: hero.slowDuration,
-    stunDuration: hero.stunDuration,
-    armorPierce: hero.armorPierce,
+    range: Number((baseRange * dayNightRangeMult).toFixed(2)),
+    splashRadius: Number((hero.splashRadius + bonusSplashRadius).toFixed(2)),
+    slowPct: Math.min(0.75, hero.slowPct + bonusSlowPct),
+    slowDuration,
+    stunDuration,
+    armorPierce,
     critChance,
     critMultiplier,
     armorShred,
     chainTargets,
     chainDamage,
-  };
+    trueSight,
+    ultCooldownMult: Number(Math.max(0.4, ultCooldownMult).toFixed(2)),
+    killGoldBonus,
+  });
+
+  if (TOWER_STATS_CACHE.size >= TOWER_STATS_CACHE_LIMIT) {
+    TOWER_STATS_CACHE.clear();
+  }
+  TOWER_STATS_CACHE.set(cacheKey, computed);
+  return computed;
 }
 
 export function calculateDamageAfterArmor(
@@ -180,20 +559,46 @@ export function selectTowerTarget(
 ): Creep | null {
   let bestTarget: Creep | null = null;
   let bestScore = -Infinity;
+  const rangeSq = range * range;
 
-  for (const creep of creeps) {
+  for (let i = 0; i < creeps.length; i++) {
+    const creep = creeps[i];
     if (creep.dead || creep.reachedEnd) continue;
-    const dist = Math.hypot(creep.x - towerX, creep.y - towerY);
-    if (dist > range) continue;
 
-    const laneProgress = creep.waypointIdx * 100 - dist;
-    let score = laneProgress;
-    if (priority === 'last') {
-      score = -laneProgress;
-    } else if (priority === 'strong') {
-      score = (creep.type === 'roshan' ? 1_000_000 : 0) + creep.hp * 10 + creep.armor * 50 + laneProgress * 0.01;
-    } else if (priority === 'close') {
-      score = -dist;
+    const dx = creep.x - towerX;
+    if (dx > range || dx < -range) continue;
+    const dy = creep.y - towerY;
+    if (dy > range || dy < -range) continue;
+
+    const distSq = dx * dx + dy * dy;
+    if (distSq > rangeSq) continue;
+
+    let score: number;
+    if (priority === 'close') {
+      score = -distSq;
+    } else {
+      const dist = Math.sqrt(distSq);
+      const laneProgress = creep.waypointIdx * 100 - dist;
+      if (priority === 'last') {
+        score = -laneProgress;
+      } else if (priority === 'strong') {
+        score =
+          (creep.type === 'roshan' ? 1_000_000 : 0) +
+          creep.hp * 10 +
+          creep.armor * 50 +
+          laneProgress * 0.01;
+      } else if (priority === 'shielded') {
+        score =
+          (creep.shieldHp > 0 ? 1_000_000 + creep.shieldHp * 10 : 0) +
+          laneProgress;
+      } else if (priority === 'stealth') {
+        score =
+          (creep.type === 'wolf' ? 1_000_000 : creep.type === 'acolyte' ? 250_000 : 0) +
+          creep.speed * 1000 +
+          laneProgress;
+      } else {
+        score = laneProgress;
+      }
     }
 
     if (score > bestScore) {
@@ -205,49 +610,74 @@ export function selectTowerTarget(
   return bestTarget;
 }
 
-export function createWavePlan(waveNumber: number): WaveSpawnEntry[] {
+export function createWavePlan(
+  waveNumber: number,
+  gameMode: GameModeId = 'standard',
+): WaveSpawnEntry[] {
+  if (gameMode === 'boss_rush') {
+    const hpScale = 1 + (waveNumber - 1) * 0.28;
+    const roshanScale = waveNumber === 1 ? 0.55 : waveNumber === 2 ? 0.8 : waveNumber === 3 ? 1.05 : 1.2 + (waveNumber - 4) * 0.28;
+    const roshanCount = waveNumber >= 4 ? 2 : 1;
+    const plan: WaveSpawnEntry[] = [
+      { type: 'melee', count: 4 + waveNumber, interval: 0.72, hpScale },
+      { type: 'acolyte', count: 2 + Math.floor(waveNumber / 2), interval: 0.85, hpScale },
+    ];
+    if (waveNumber >= 2) {
+      plan.push({ type: 'siege', count: Math.min(3, waveNumber - 1), interval: 1.2, hpScale });
+    }
+    plan.push({
+      type: 'roshan',
+      count: roshanCount,
+      interval: 2.0,
+      hpScale: roshanScale,
+    });
+    return plan;
+  }
+
+  const cadenceMult = gameMode === 'apopalypse' ? 0.84 : 1;
   const hpScale = 1 + (waveNumber - 1) * 0.24;
 
+  let basePlan: WaveSpawnEntry[];
   if (waveNumber === 1) {
-    return [{ type: 'melee', count: 8, interval: 0.9, hpScale }];
-  }
-  if (waveNumber === 2) {
-    return [
+    basePlan = [{ type: 'melee', count: 8, interval: 0.9, hpScale }];
+  } else if (waveNumber === 2) {
+    basePlan = [
       { type: 'melee', count: 7, interval: 0.85, hpScale },
       { type: 'wolf', count: 4, interval: 0.65, hpScale },
     ];
-  }
-  if (waveNumber === 3) {
-    return [
+  } else if (waveNumber === 3) {
+    basePlan = [
       { type: 'melee', count: 8, interval: 0.8, hpScale },
       { type: 'acolyte', count: 3, interval: 1.0, hpScale },
       { type: 'wolf', count: 4, interval: 0.6, hpScale },
     ];
-  }
-  if (waveNumber === 4) {
-    return [
+  } else if (waveNumber === 4) {
+    basePlan = [
       { type: 'melee', count: 8, interval: 0.75, hpScale },
       { type: 'siege', count: 2, interval: 1.6, hpScale },
       { type: 'acolyte', count: 3, interval: 0.95, hpScale },
     ];
-  }
-  if (waveNumber === 5) {
-    return [
+  } else if (waveNumber === 5) {
+    basePlan = [
       { type: 'melee', count: 6, interval: 0.75, hpScale },
       { type: 'acolyte', count: 3, interval: 0.9, hpScale },
       { type: 'roshan', count: 1, interval: 1.2, hpScale: hpScale * 0.9 },
     ];
-  }
-  if (waveNumber === 10) {
-    return [
+  } else if (waveNumber === 8 && gameMode === 'iron') {
+    basePlan = [
+      { type: 'siege', count: 3, interval: 1.25, hpScale },
+      { type: 'acolyte', count: 4, interval: 0.85, hpScale },
+      { type: 'wolf', count: 6, interval: 0.52, hpScale },
+      { type: 'roshan', count: 1, interval: 1.8, hpScale: hpScale * 1.1 },
+    ];
+  } else if (waveNumber === 10) {
+    basePlan = [
       { type: 'siege', count: 3, interval: 1.25, hpScale },
       { type: 'acolyte', count: 5, interval: 0.85, hpScale },
       { type: 'wolf', count: 8, interval: 0.5, hpScale },
       { type: 'roshan', count: 2, interval: 2.8, hpScale: hpScale * 1.15 },
     ];
-  }
-
-  if (waveNumber > 10) {
+  } else if (waveNumber > 10) {
     const endlessScale = 1 + (waveNumber - 1) * 0.28;
     const isBossWave = waveNumber % 5 === 0;
     const roshanCount = isBossWave ? Math.min(4, Math.floor(waveNumber / 5)) : 0;
@@ -265,15 +695,21 @@ export function createWavePlan(waveNumber: number): WaveSpawnEntry[] {
         hpScale: endlessScale * 1.2,
       });
     }
-    return plan;
+    basePlan = plan;
+  } else {
+    basePlan = [
+      { type: 'melee', count: 6 + waveNumber, interval: 0.68, hpScale },
+      { type: 'wolf', count: 3 + Math.floor(waveNumber / 2), interval: 0.55, hpScale },
+      { type: 'acolyte', count: 2 + Math.floor(waveNumber / 3), interval: 0.9, hpScale },
+      { type: 'siege', count: Math.floor(waveNumber / 2), interval: 1.35, hpScale },
+    ];
   }
 
-  return [
-    { type: 'melee', count: 6 + waveNumber, interval: 0.68, hpScale },
-    { type: 'wolf', count: 3 + Math.floor(waveNumber / 2), interval: 0.55, hpScale },
-    { type: 'acolyte', count: 2 + Math.floor(waveNumber / 3), interval: 0.9, hpScale },
-    { type: 'siege', count: Math.floor(waveNumber / 2), interval: 1.35, hpScale },
-  ];
+  if (cadenceMult === 1) return basePlan;
+  return basePlan.map((entry) => ({
+    ...entry,
+    interval: Number((entry.interval * cadenceMult).toFixed(2)),
+  }));
 }
 
 export interface NextWavePreview {
@@ -295,28 +731,33 @@ const CREEP_SHORT_LABEL: Record<
 > = {
   melee: {
     shortName: 'Ghoul',
-    traitHint: 'Balanced Swarm',
-    counterTip: 'Deploy Sven, Crystal Maiden, or Invoker for AoE cleave & splash.',
+    traitHint: 'Regrow & Frenzy',
+    counterTip:
+      'Regrows out of combat & enters Frenzy below 50% HP. Focus fire or cleave with Sven & Lina.',
   },
   wolf: {
     shortName: 'Stalker',
-    traitHint: 'Fast Sprinter',
-    counterTip: 'Use Drow Ranger or Crystal Maiden to slow sprints before lane turns.',
+    traitHint: 'Shadow Blur & Blink',
+    counterTip:
+      'Evades standard hits & blinks past choke points. Counter with Sniper/Zeus/CM True Sight or Voodoo Hex [F].',
   },
   acolyte: {
     shortName: 'Acolyte',
-    traitHint: 'Heals Allies',
-    counterTip: 'Set Sniper or PA to Strong, or burst packs with Laguna Blade.',
+    traitHint: 'Mend, Ward & Raise Dead',
+    counterTip:
+      'Heals allies, grants Bone Ward shields & raises a Risen Ghoul on death unless slain by Crits, Spells or Hex.',
   },
   siege: {
     shortName: 'Catapult',
-    traitHint: 'High Armor (7)',
-    counterTip: 'Counter high armor with Lina, Zeus, Invoker, or Desolator shred.',
+    traitHint: 'Fortified Shield (CC Immune)',
+    counterTip:
+      'Raises an Iron Bastion shield blocking slows/stuns. Shatter with Lina, Invoker, Sven, Desolator or Hex [F].',
   },
   roshan: {
     shortName: 'Roshan',
-    traitHint: 'Boss · Dispel',
-    counterTip: 'Boss dispels slows with Roar. Combine Desolator, Sniper & Earthshaker stuns.',
+    traitHint: 'Aegis Shield & Tower Silence',
+    counterTip:
+      'Shields with Aegis & slams to silence nearby towers! Spread ranged DPS (Sniper/Drow) and strip with Hex [F].',
   },
 };
 
@@ -328,13 +769,14 @@ export function getNextWavePreview(
   currentWave: number,
   totalWaves = TOTAL_WAVES,
   endlessMode = false,
+  gameMode: GameModeId = 'standard',
 ): NextWavePreview | null {
   const nextWave = currentWave + 1;
   if (!endlessMode && nextWave > totalWaves) {
     return null;
   }
 
-  const plan = createWavePlan(nextWave);
+  const plan = createWavePlan(nextWave, gameMode);
   const counts = new Map<CreepType, number>();
   let totalCreeps = 0;
   for (const entry of plan) {
@@ -386,22 +828,28 @@ export function createCreepInstance(
   startX: number,
   startY: number,
   difficulty: DifficultyLevel = 'normal',
+  routeIdx = 0,
 ): Creep {
   const base = CREEP_BASE_STATS[type];
   const diff = DIFFICULTY_BY_ID[difficulty];
   const maxHp = Math.max(1, Math.round(base.hp * hpScale * diff.creepHpMultiplier));
   const bounty = scaleCreepBounty(base.bounty, difficulty);
+  const initialShield = type === 'roshan' ? Math.round(maxHp * 0.2) : 0;
   return {
     id,
     type,
     name: base.name,
     x: startX,
     y: startY,
+    routeIdx,
     waypointIdx: 1,
     hp: maxHp,
     displayHp: maxHp,
     maxHp,
+    shieldHp: initialShield,
+    maxShieldHp: initialShield,
     armor: base.armor,
+    bonusArmor: 0,
     armorShred: 0,
     speed: base.speed,
     bounty,
@@ -410,10 +858,26 @@ export function createCreepInstance(
     slowTimer: 0,
     slowFactor: 1,
     stunTimer: 0,
+    hexTimer: 0,
     hitFlashTimer: 0,
-    abilityTimer: type === 'acolyte' ? 2.4 : type === 'roshan' ? 4.2 : 0,
+    timeSinceHit: 0,
+    abilityTimer:
+      type === 'acolyte'
+        ? 2.4
+        : type === 'roshan'
+          ? 4.2
+          : type === 'siege'
+            ? 0.65
+            : 0,
     sprintTimer: type === 'wolf' ? 1.8 : 0,
+    frenzyTimer: 0,
+    frenzyTriggered: false,
+    phaseTimer: 0,
+    blinkTriggered: false,
+    evadeCooldown: type === 'wolf' ? 1.6 : 0,
+    fortifyTimer: 0,
     slamTelegraphTimer: 0,
+    isSummoned: false,
     dead: false,
     koTimer: 0,
     reachedEnd: false,

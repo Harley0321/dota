@@ -1,13 +1,32 @@
-import React from 'react';
-import { Music, Settings, Swords, Volume2, VolumeX, Waves, X } from 'lucide-react';
-import { DIFFICULTY_BY_ID, DIFFICULTY_LIST } from '../game/data';
+import React, { useEffect, useState } from 'react';
+import { Map as MapIcon, Music, Settings, Shield, Swords, Volume2, VolumeX, Waves, X } from 'lucide-react';
+import {
+  DIFFICULTY_BY_ID,
+  DIFFICULTY_LIST,
+  GAME_MODE_BY_ID,
+  GAME_MODE_LIST,
+  STAGE_BY_ID,
+  STAGE_LIST,
+  STAGES_BY_TIER,
+} from '../game/data';
 import { MUSIC_TRACK_OPTIONS, resolveMusicTrack } from '../game/music';
 import type {
   AudioSettings,
   DifficultyLevel,
+  GameModeId,
   GamePhase,
   MusicTrackId,
+  StageDifficultyTier,
+  StageId,
 } from '../game/types';
+import { StageMiniMap } from './StageMiniMap';
+
+const SETTINGS_STAGE_TIERS: StageDifficultyTier[] = [
+  'Beginner',
+  'Intermediate',
+  'Advanced',
+  'Expert',
+];
 
 interface SettingsModalProps {
   open: boolean;
@@ -15,31 +34,50 @@ interface SettingsModalProps {
   wave: number;
   waveActive: boolean;
   difficulty: DifficultyLevel;
+  gameMode: GameModeId;
+  stageId: StageId;
   muted: boolean;
   showDamageNumbers: boolean;
   audioSettings: AudioSettings;
   onChangeDifficulty: (difficulty: DifficultyLevel) => void;
+  onSelectGameMode: (modeId: GameModeId) => void;
+  onSelectStage: (stageId: StageId) => void;
   onUpdateAudioSettings: (patch: Partial<AudioSettings>) => void;
   onToggleMute: () => void;
   onToggleDamageNumbers: () => void;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({
+export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
   open,
   phase,
   wave,
   waveActive,
   difficulty,
+  gameMode,
+  stageId,
   muted,
   showDamageNumbers,
   audioSettings,
   onChangeDifficulty,
+  onSelectGameMode,
+  onSelectStage,
   onUpdateAudioSettings,
   onToggleMute,
   onToggleDamageNumbers,
   onClose,
 }) => {
+  const activeStage = STAGE_BY_ID[stageId] ?? STAGE_LIST[0];
+  const [stageTierFilter, setStageTierFilter] = useState<StageDifficultyTier>(
+    activeStage.difficultyLabel,
+  );
+
+  useEffect(() => {
+    if (open) {
+      setStageTierFilter((STAGE_BY_ID[stageId] ?? STAGE_LIST[0]).difficultyLabel);
+    }
+  }, [open, stageId]);
+
   if (!open) return null;
 
   const resolvedTrackId = resolveMusicTrack(
@@ -51,6 +89,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const activeDifficulty = DIFFICULTY_BY_ID[difficulty];
   const volumePct = Math.round(audioSettings.musicVolume * 100);
   const isGameplayActive = phase === 'playing' || phase === 'paused';
+  const filteredStages = STAGES_BY_TIER[stageTierFilter];
 
   const handleSelectTrack = (trackId: MusicTrackId) => {
     onUpdateAudioSettings({ musicTrack: trackId });
@@ -81,7 +120,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Battle &amp; Audio Settings
               </h2>
               <p className="text-xs text-slate-400">
-                Adjust difficulty scaling, ambient music, and battlefield audio
+                Adjust stage battlefield, difficulty scaling, and audio
               </p>
             </div>
           </div>
@@ -113,6 +152,156 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
           )}
+
+          {/* 100-Stage Map Selection */}
+          <div className="rounded-lg border border-slate-800 bg-[#0b0f18] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-amber-300">
+                  <MapIcon className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-100">
+                    Stage Battlefield ({STAGE_LIST.length} Maps)
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {isGameplayActive
+                      ? 'Switching maps starts a fresh battle on that stage'
+                      : '25 maps per difficulty tier'}
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono-num text-[11px] font-bold text-amber-300 whitespace-nowrap">
+                Stage {activeStage.stageNumber}/100
+              </span>
+            </div>
+
+            <div
+              className="mt-3 grid grid-cols-4 gap-1 rounded-lg border border-slate-800 bg-[#070a11] p-1"
+              role="tablist"
+              aria-label="Filter stage battlefield tier"
+            >
+              {SETTINGS_STAGE_TIERS.map((tier) => {
+                const active = stageTierFilter === tier;
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStageTierFilter(tier)}
+                    className={`rounded-md px-1.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                    }`}
+                  >
+                    {tier}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className="mt-2.5 grid max-h-52 grid-cols-1 sm:grid-cols-2 gap-2 overflow-y-auto pr-1"
+              role="radiogroup"
+              aria-label="Settings stage battlefield"
+            >
+              {filteredStages.map((stage) => {
+                const selected = stage.id === stageId;
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onSelectStage(stage.id)}
+                    className={`flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-amber-400/75 bg-amber-500/12'
+                        : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                    }`}
+                  >
+                    <StageMiniMap stage={stage} className="w-14 h-9 shrink-0" />
+                    <div className="min-w-0">
+                      <div
+                        className={`truncate text-xs font-bold ${
+                          selected ? 'text-amber-200' : 'text-slate-100'
+                        }`}
+                      >
+                        {stage.stageNumber}. {stage.name}
+                      </div>
+                      <div className="truncate text-[10px] text-slate-400">
+                        {stage.inspiredBy}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Game Mode Selection */}
+          <div className="rounded-lg border border-slate-800 bg-[#0b0f18] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-amber-300">
+                  <Shield className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-100">
+                    Game Mode
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {isGameplayActive
+                      ? 'Switching modes starts a fresh battle under those rules'
+                      : 'Choose classic or signature challenge rulesets'}
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                {GAME_MODE_BY_ID[gameMode].shortName}
+              </span>
+            </div>
+
+            <div
+              className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+              role="radiogroup"
+              aria-label="Settings game mode"
+            >
+              {GAME_MODE_LIST.map((mode) => {
+                const selected = mode.id === gameMode;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onSelectGameMode(mode.id)}
+                    className={`rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-amber-400/75 bg-amber-500/12'
+                        : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                    }`}
+                  >
+                    <div
+                      className={`text-xs font-bold ${
+                        selected ? 'text-amber-200' : 'text-slate-100'
+                      }`}
+                    >
+                      {mode.shortName}
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      {mode.inspiredBy}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400">
+              {GAME_MODE_BY_ID[gameMode].summary}
+            </p>
+          </div>
 
           {/* Difficulty Level Selection */}
           <div className="rounded-lg border border-slate-800 bg-[#0b0f18] p-4">
@@ -399,4 +588,4 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </div>
     </div>
   );
-};
+});

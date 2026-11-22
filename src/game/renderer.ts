@@ -1,18 +1,28 @@
 import { getCreepSprite } from './creepSprites';
-import { GRID_COLS, GRID_ROWS, HERO_BY_ID, ITEM_BY_ID, LANE_WAYPOINTS, MAP_GRID, SPELL_BY_ID } from './data';
+import { GRID_COLS, GRID_ROWS, HERO_BY_ID, ITEM_BY_ID, SPELL_BY_ID } from './data';
 import { GameEngine } from './engine';
 import { paintDotaHero } from './heroSprites';
-import { calculateTowerStats, computeBoardViewport, isTileBuildable, type BoardViewport } from './rules';
-import type { Creep, Projectile, TacticalPing, Tower } from './types';
+import {
+  calculateTowerStats,
+  computeBoardViewport,
+  getEffectiveStageLanes,
+  isTileBuildable,
+  type BoardViewport,
+} from './rules';
+import type { Creep, MeleeSlash, Projectile, StageDef, TacticalPing, Tower } from './types';
 
 export { computeBoardViewport, type BoardViewport };
 
 let cachedTerrainKey = '';
 let cachedTerrainCanvas: HTMLCanvasElement | null = null;
 
-function getTerrainCache(vp: BoardViewport): HTMLCanvasElement | null {
+function getTerrainCache(
+  vp: BoardViewport,
+  stage: StageDef,
+  reverseTrack: boolean,
+): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  const key = `${vp.boardWidth}x${vp.boardHeight}x${vp.tileSize}`;
+  const key = `${stage.id}x${reverseTrack ? 'rev' : 'std'}x${vp.boardWidth}x${vp.boardHeight}x${vp.tileSize}`;
   if (cachedTerrainCanvas && cachedTerrainKey === key) {
     return cachedTerrainCanvas;
   }
@@ -23,48 +33,50 @@ function getTerrainCache(vp: BoardViewport): HTMLCanvasElement | null {
   const tctx = canvas.getContext('2d');
   if (!tctx) return null;
 
+  const { grid, theme } = stage;
+  const effectiveLanes = getEffectiveStageLanes(stage, reverseTrack);
+
   // Draw static tiles in board-local coordinates
   for (let row = 0; row < GRID_ROWS; row++) {
     for (let col = 0; col < GRID_COLS; col++) {
-      const kind = MAP_GRID[row][col];
+      const kind = grid[row][col];
       const x = col * vp.tileSize;
       const y = row * vp.tileSize;
       const s = vp.tileSize;
 
       if (kind === 'lane' || kind === 'spawn' || kind === 'ancient') {
-        // Warm weathered stone road so the creep path reads instantaneously
-        tctx.fillStyle = (col + row) % 2 === 0 ? '#322b26' : '#2b2521';
+        tctx.fillStyle = (col + row) % 2 === 0 ? theme.laneEven : theme.laneOdd;
         tctx.fillRect(x, y, s, s);
-        tctx.strokeStyle = 'rgba(217, 179, 108, 0.14)';
+        tctx.strokeStyle = theme.laneBorder;
         tctx.lineWidth = 1;
         tctx.strokeRect(x + 1, y + 1, s - 2, s - 2);
       } else if (kind === 'river') {
-        tctx.fillStyle = '#0f364c';
+        tctx.fillStyle = theme.riverBg;
         tctx.fillRect(x, y, s, s);
-        tctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+        tctx.strokeStyle = theme.riverWave;
         tctx.beginPath();
         tctx.moveTo(x + s * 0.18, y + s * 0.48);
         tctx.quadraticCurveTo(x + s * 0.5, y + s * 0.34, x + s * 0.82, y + s * 0.5);
         tctx.stroke();
       } else if (kind === 'forest') {
-        tctx.fillStyle = '#0c1517';
+        tctx.fillStyle = theme.forestBg;
         tctx.fillRect(x, y, s, s);
-        tctx.fillStyle = '#132420';
+        tctx.fillStyle = theme.forestOuter;
         tctx.beginPath();
         tctx.arc(x + s * 0.5, y + s * 0.52, s * 0.37, 0, Math.PI * 2);
         tctx.fill();
-        tctx.fillStyle = '#1d362d';
+        tctx.fillStyle = theme.forestInner;
         tctx.beginPath();
         tctx.arc(x + s * 0.44, y + s * 0.44, s * 0.22, 0, Math.PI * 2);
         tctx.fill();
       } else {
         // Buildable high-ground stone pad
         const isDark = col < 6;
-        tctx.fillStyle = isDark ? '#141c27' : '#16202b';
+        tctx.fillStyle = isDark ? theme.padDark : theme.padLight;
         tctx.fillRect(x, y, s, s);
         const padMargin = Math.max(3, s * 0.09);
         tctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
-        tctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+        tctx.strokeStyle = theme.padStroke;
         tctx.lineWidth = 1;
         tctx.fillRect(x + padMargin, y + padMargin, s - padMargin * 2, s - padMargin * 2);
         tctx.strokeRect(x + padMargin, y + padMargin, s - padMargin * 2, s - padMargin * 2);
@@ -75,33 +87,41 @@ function getTerrainCache(vp: BoardViewport): HTMLCanvasElement | null {
     }
   }
 
-  // Draw lane center guide line
+  // Draw lane center guide lines across all stage routes
   tctx.save();
-  tctx.strokeStyle = 'rgba(245, 208, 138, 0.18)';
+  tctx.strokeStyle = theme.guideLine;
   tctx.lineWidth = Math.max(2, vp.tileSize * 0.075);
   tctx.lineJoin = 'round';
-  tctx.beginPath();
-  LANE_WAYPOINTS.forEach((wp, idx) => {
-    const px = (wp.col + 0.5) * vp.tileSize;
-    const py = (wp.row + 0.5) * vp.tileSize;
-    if (idx === 0) tctx.moveTo(px, py);
-    else tctx.lineTo(px, py);
-  });
-  tctx.stroke();
+  for (const lane of effectiveLanes) {
+    tctx.beginPath();
+    lane.forEach((wp, idx) => {
+      const px = (wp.col + 0.5) * vp.tileSize;
+      const py = (wp.row + 0.5) * vp.tileSize;
+      if (idx === 0) tctx.moveTo(px, py);
+      else tctx.lineTo(px, py);
+    });
+    tctx.stroke();
+  }
   tctx.restore();
 
-  // Pre-bake static Radiant Ancient pedestal glow into terrain cache
-  const ancientWp = LANE_WAYPOINTS[LANE_WAYPOINTS.length - 1];
-  const ax = (ancientWp.col + 0.5) * vp.tileSize;
-  const ay = (ancientWp.row + 0.5) * vp.tileSize;
-  const ar = vp.tileSize * 0.36;
-  const glow = tctx.createRadialGradient(ax, ay, ar * 0.2, ax, ay, ar * 1.45);
+  // Pre-bake static Radiant Ancient pedestal glow at effective ancient endpoint(s)
+  const seenAncient = new Set<string>();
+  for (const lane of effectiveLanes) {
+    const ancientWp = lane[lane.length - 1];
+    const aKey = `${ancientWp.col},${ancientWp.row}`;
+    if (seenAncient.has(aKey)) continue;
+    seenAncient.add(aKey);
+    const ax = (ancientWp.col + 0.5) * vp.tileSize;
+    const ay = (ancientWp.row + 0.5) * vp.tileSize;
+    const ar = vp.tileSize * 0.36;
+    const glow = tctx.createRadialGradient(ax, ay, ar * 0.2, ax, ay, ar * 1.45);
   glow.addColorStop(0, 'rgba(16, 185, 129, 0.55)');
   glow.addColorStop(1, 'rgba(16, 185, 129, 0)');
   tctx.fillStyle = glow;
   tctx.beginPath();
   tctx.arc(ax, ay, ar * 1.45, 0, Math.PI * 2);
   tctx.fill();
+  }
 
   cachedTerrainKey = key;
   cachedTerrainCanvas = canvas;
@@ -122,6 +142,9 @@ export function renderBattlefield(
   ctx.fillStyle = '#090d14';
   ctx.fillRect(0, 0, width, height);
 
+  const stage = engine.getStage();
+  const reverseTrack = engine.getMode().reverseTrack;
+  const mastery = engine.getMasteryBonuses();
   const vp = computeBoardViewport(width, height, hudCollapsed);
 
   // Camera shake from decaying trauma^2
@@ -137,26 +160,27 @@ export function renderBattlefield(
   ctx.fillRect(vp.offsetX - 4, vp.offsetY - 4, vp.boardWidth + 8, vp.boardHeight + 8);
   ctx.strokeRect(vp.offsetX - 4, vp.offsetY - 4, vp.boardWidth + 8, vp.boardHeight + 8);
 
-  const terrain = getTerrainCache(vp);
+  const terrain = getTerrainCache(vp, stage, reverseTrack);
   if (terrain) {
     ctx.drawImage(terrain, vp.offsetX, vp.offsetY);
   }
 
-  // Dire Spawn Portal & Radiant Ancient Crystal
-  drawSpawnGate(ctx, vp, timeSec);
-  drawAncientShrine(ctx, vp, engine, timeSec);
+  // Dire Spawn Portals & Radiant Ancient Crystal
+  drawSpawnGate(ctx, vp, stage, reverseTrack, timeSec);
+  drawAncientShrine(ctx, vp, stage, reverseTrack, engine, timeSec);
 
   // Between-wave tactical route chevrons guiding path awareness
   if (!engine.waveActive && engine.phase === 'playing') {
-    drawRouteChevrons(ctx, vp, timeSec);
+    drawRouteChevrons(ctx, vp, stage, reverseTrack, timeSec);
   }
 
   // Hover build preview & range ring
   if (engine.phase === 'playing' && engine.hoveredTile && engine.selectedBuildHero && !engine.targetingSpell) {
     const { col, row } = engine.hoveredTile;
     if (col >= 0 && col < GRID_COLS && row >= 0 && row < GRID_ROWS) {
-      const buildable = isTileBuildable(MAP_GRID, col, row, engine.towers);
+      const buildable = isTileBuildable(stage.grid, col, row, engine.towers);
       const hero = HERO_BY_ID[engine.selectedBuildHero];
+      const previewRange = hero.range + mastery.rangeBonus;
       const cx = vp.offsetX + (col + 0.5) * vp.tileSize;
       const cy = vp.offsetY + (row + 0.5) * vp.tileSize;
 
@@ -170,7 +194,7 @@ export function renderBattlefield(
 
       if (buildable) {
         ctx.beginPath();
-        ctx.arc(cx, cy, hero.range * vp.tileSize, 0, Math.PI * 2);
+        ctx.arc(cx, cy, previewRange * vp.tileSize, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
         ctx.fill();
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
@@ -210,6 +234,7 @@ export function renderBattlefield(
         hoveredTower.level,
         hoveredTower.items,
         engine.glyphActiveTimer > 0,
+        mastery,
       );
       const hx = vp.offsetX + (hoveredTower.col + 0.5) * vp.tileSize;
       const hy = vp.offsetY + (hoveredTower.row + 0.5) * vp.tileSize;
@@ -223,15 +248,16 @@ export function renderBattlefield(
     }
   }
 
-  // Selected Tower Range Circle & Active Target Tether
+  // Selected Tower Range Circle & Active Target Tether (O(1) lookups)
   if (engine.selectedTowerId !== null) {
-    const sel = engine.towers.find((t) => t.id === engine.selectedTowerId);
+    const sel = engine.getTowerById(engine.selectedTowerId);
     if (sel) {
       const stats = calculateTowerStats(
         HERO_BY_ID[sel.heroId],
         sel.level,
         sel.items,
         engine.glyphActiveTimer > 0,
+        mastery,
       );
       const cx = vp.offsetX + (sel.col + 0.5) * vp.tileSize;
       const cy = vp.offsetY + (sel.row + 0.5) * vp.tileSize;
@@ -245,8 +271,8 @@ export function renderBattlefield(
 
       // Draw targeting tether to current locked creep
       if (sel.activeTargetId != null) {
-        const locked = engine.creeps.find((c) => c.id === sel.activeTargetId && !c.dead);
-        if (locked) {
+        const locked = engine.getCreepById(sel.activeTargetId);
+        if (locked && !locked.dead) {
           const lx = vp.offsetX + locked.x * vp.tileSize;
           const ly = vp.offsetY + locked.y * vp.tileSize;
           ctx.save();
@@ -272,27 +298,34 @@ export function renderBattlefield(
     }
   }
 
+  const glyphOn = engine.glyphActiveTimer > 0;
   // Draw Towers
-  for (const tower of engine.towers) {
+  for (let i = 0; i < engine.towers.length; i++) {
+    const tower = engine.towers[i];
     drawTower(
       ctx,
       vp,
       tower,
       tower.id === engine.selectedTowerId,
-      engine.glyphActiveTimer > 0,
+      glyphOn,
       timeSec,
       portraitCache,
     );
   }
 
   // Draw Creeps
-  for (const creep of engine.creeps) {
-    drawCreep(ctx, vp, creep, timeSec);
+  for (let i = 0; i < engine.creeps.length; i++) {
+    drawCreep(ctx, vp, engine.creeps[i], timeSec);
   }
 
-  // Draw Signature Dota 2 Projectiles
-  for (const p of engine.projectiles) {
-    drawProjectile(ctx, vp, p, timeSec);
+  // Draw Dota 2 Melee Cleaves, Katana Slashes, Phantom Strikes & Totem Slams
+  for (let i = 0; i < engine.meleeSlashes.length; i++) {
+    drawMeleeSlash(ctx, vp, engine.meleeSlashes[i]);
+  }
+
+  // Draw Signature Dota 2 Ranged Projectiles
+  for (let i = 0; i < engine.projectiles.length; i++) {
+    drawProjectile(ctx, vp, engine.projectiles[i], timeSec);
   }
 
   // Shockwaves (batched state)
@@ -334,20 +367,18 @@ export function renderBattlefield(
     ctx.restore();
   }
 
-  // Pooled Particles (batched state)
+  // Pooled Particles (batched state + skip outer save/restore if none active)
+  const ox = vp.offsetX;
+  const oy = vp.offsetY;
+  const ts = vp.tileSize;
   ctx.save();
-  for (const pt of engine.particles) {
+  for (let i = 0; i < engine.particles.length; i++) {
+    const pt = engine.particles[i];
     if (!pt.active) continue;
     ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
     ctx.fillStyle = pt.color;
     ctx.beginPath();
-    ctx.arc(
-      vp.offsetX + pt.x * vp.tileSize,
-      vp.offsetY + pt.y * vp.tileSize,
-      pt.size,
-      0,
-      Math.PI * 2,
-    );
+    ctx.arc(ox + pt.x * ts, oy + pt.y * ts, pt.size, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -355,16 +386,18 @@ export function renderBattlefield(
   // Active Spell Targeting Reticle
   if (engine.phase === 'playing' && engine.targetingSpell && engine.pointerTilePos) {
     const def = SPELL_BY_ID[engine.targetingSpell];
-    const rx = vp.offsetX + engine.pointerTilePos.x * vp.tileSize;
-    const ry = vp.offsetY + engine.pointerTilePos.y * vp.tileSize;
-    const rad = def.radius * vp.tileSize;
+    const rx = ox + engine.pointerTilePos.x * ts;
+    const ry = oy + engine.pointerTilePos.y * ts;
+    const rad = def.radius * ts;
     ctx.save();
     ctx.beginPath();
     ctx.arc(rx, ry, rad, 0, Math.PI * 2);
     ctx.fillStyle =
       engine.targetingSpell === 'laguna'
         ? 'rgba(249, 115, 22, 0.18)'
-        : 'rgba(34, 211, 238, 0.18)';
+        : engine.targetingSpell === 'voodoo_hex'
+          ? 'rgba(192, 132, 252, 0.2)'
+          : 'rgba(34, 211, 238, 0.18)';
     ctx.fill();
     ctx.strokeStyle = def.accentColor;
     ctx.lineWidth = 2;
@@ -373,48 +406,58 @@ export function renderBattlefield(
     ctx.restore();
   }
 
-  // Floating Damage / Gold Text Overlays
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  for (const ft of engine.floatingTexts) {
-    const progress = 1 - Math.max(0, ft.life) / Math.max(0.01, ft.maxLife);
-    const alpha = progress < 0.6 ? 1 : Math.max(0, (1 - progress) / 0.4);
-    const popScale =
-      progress < 0.14
-        ? 0.72 + (progress / 0.14) * 0.46
-        : progress < 0.28
-          ? 1.18 - ((progress - 0.14) / 0.14) * 0.18
-          : 1;
+  // Floating Damage / Gold Text Overlays (guard font & skip save/restore when empty)
+  if (engine.floatingTexts.length > 0) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    let lastFont = '';
+    for (let i = 0; i < engine.floatingTexts.length; i++) {
+      const ft = engine.floatingTexts[i];
+      const progress = 1 - Math.max(0, ft.life) / Math.max(0.01, ft.maxLife);
+      const alpha = progress < 0.6 ? 1 : Math.max(0, (1 - progress) / 0.4);
+      const popScale =
+        progress < 0.14
+          ? 0.72 + (progress / 0.14) * 0.46
+          : progress < 0.28
+            ? 1.18 - ((progress - 0.14) / 0.14) * 0.18
+            : 1;
 
-    ctx.globalAlpha = alpha;
-    const fontSize = Math.round(
-      Math.max(11, vp.tileSize * 0.22 * ft.scale * popScale),
-    );
-    const fx = vp.offsetX + ft.x * vp.tileSize;
-    const fy = vp.offsetY + ft.y * vp.tileSize;
-    const stroke = ft.strokeColor ?? 'rgba(6, 10, 18, 0.94)';
+      ctx.globalAlpha = alpha;
+      const fontSize = Math.round(Math.max(11, ts * 0.22 * ft.scale * popScale));
+      const fx = ox + ft.x * ts;
+      const fy = oy + ft.y * ts;
+      const stroke = ft.strokeColor ?? 'rgba(6, 10, 18, 0.94)';
 
-    if (ft.subText) {
-      const subSize = Math.max(8, Math.round(fontSize * 0.46));
-      ctx.font = `700 ${subSize}px "JetBrains Mono", monospace`;
+      if (ft.subText) {
+        const subSize = Math.max(8, Math.round(fontSize * 0.46));
+        const subFont = `700 ${subSize}px "JetBrains Mono", monospace`;
+        if (subFont !== lastFont) {
+          ctx.font = subFont;
+          lastFont = subFont;
+        }
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2.5;
+        const subY = fy - fontSize * 0.72;
+        ctx.strokeText(ft.subText, fx, subY);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.subText, fx, subY);
+      }
+
+      const mainFont = `700 ${fontSize}px "JetBrains Mono", monospace`;
+      if (mainFont !== lastFont) {
+        ctx.font = mainFont;
+        lastFont = mainFont;
+      }
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 2.5;
-      const subY = fy - fontSize * 0.72;
-      ctx.strokeText(ft.subText, fx, subY);
+      ctx.lineWidth = ft.kind === 'crit' ? 4 : 3.2;
+      ctx.strokeText(ft.text, fx, fy);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.subText, fx, subY);
+      ctx.fillText(ft.text, fx, fy);
     }
-
-    ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = ft.kind === 'crit' ? 4 : 3.2;
-    ctx.strokeText(ft.text, fx, fy);
-    ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, fx, fy);
+    ctx.restore();
   }
-  ctx.restore();
 
   // Tactical Strategy Pings (3-second sonar beacon markers)
   if (engine.tacticalPings.length > 0) {
@@ -427,56 +470,78 @@ export function renderBattlefield(
 function drawSpawnGate(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
+  stage: StageDef,
+  reverseTrack: boolean,
   timeSec: number,
 ) {
-  const wp = LANE_WAYPOINTS[0];
-  const cx = vp.offsetX + (wp.col + 0.5) * vp.tileSize;
-  const cy = vp.offsetY + (wp.row + 0.5) * vp.tileSize;
   const pulse = 0.85 + Math.sin(timeSec * 3) * 0.15;
+  const seen = new Set<string>();
+  const lanes = getEffectiveStageLanes(stage, reverseTrack);
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, vp.tileSize * 0.38 * pulse, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(220, 38, 38, 0.28)';
-  ctx.fill();
-  ctx.strokeStyle = '#ef4444';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  for (const lane of lanes) {
+    const wp = lane[0];
+    const key = `${wp.col},${wp.row}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
 
-  ctx.fillStyle = '#fecaca';
-  ctx.font = `700 ${Math.max(10, Math.round(vp.tileSize * 0.2))}px "Cinzel", serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('DIRE', cx, cy);
-  ctx.restore();
+    const cx = vp.offsetX + (wp.col + 0.5) * vp.tileSize;
+    const cy = vp.offsetY + (wp.row + 0.5) * vp.tileSize;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, vp.tileSize * 0.38 * pulse, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.28)';
+    ctx.fill();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fecaca';
+    ctx.font = `700 ${Math.max(10, Math.round(vp.tileSize * 0.2))}px "Cinzel", serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DIRE', cx, cy);
+    ctx.restore();
+  }
 }
 
 function drawAncientShrine(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
+  stage: StageDef,
+  reverseTrack: boolean,
   engine: GameEngine,
   timeSec: number,
 ) {
-  const wp = LANE_WAYPOINTS[LANE_WAYPOINTS.length - 1];
-  const cx = vp.offsetX + (wp.col + 0.5) * vp.tileSize;
-  const cy = vp.offsetY + (wp.row + 0.5) * vp.tileSize;
+  const lanes = getEffectiveStageLanes(stage, reverseTrack);
+  const seen = new Set<string>();
   const r = vp.tileSize * 0.36;
 
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(Math.sin(timeSec * 1.5) * 0.08);
-  ctx.beginPath();
-  ctx.moveTo(0, -r);
-  ctx.lineTo(r * 0.72, 0);
-  ctx.lineTo(0, r);
-  ctx.lineTo(-r * 0.72, 0);
-  ctx.closePath();
-  ctx.fillStyle = engine.ancientHp > 6 ? '#10b981' : '#f59e0b';
-  ctx.fill();
-  ctx.strokeStyle = '#d1fae5';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
+  for (const lane of lanes) {
+    const wp = lane[lane.length - 1];
+    const key = `${wp.col},${wp.row}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const cx = vp.offsetX + (wp.col + 0.5) * vp.tileSize;
+    const cy = vp.offsetY + (wp.row + 0.5) * vp.tileSize;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.sin(timeSec * 1.5) * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(r * 0.72, 0);
+    ctx.lineTo(0, r);
+    ctx.lineTo(-r * 0.72, 0);
+    ctx.closePath();
+    ctx.fillStyle =
+      engine.ancientHp > Math.ceil(engine.maxAncientHp * 0.3) ? '#10b981' : '#f59e0b';
+    ctx.fill();
+    ctx.strokeStyle = '#d1fae5';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawTower(
@@ -627,44 +692,197 @@ function drawTower(
     ctx.stroke();
   });
 
+  // Roshan Tower Silence / Disarm lock indicator
+  if (tower.disabledTimer > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.96, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.42)';
+    ctx.fill();
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const lockR = Math.max(6, radius * 0.34);
+    ctx.strokeStyle = '#fecaca';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - lockR, cy - lockR);
+    ctx.lineTo(cx + lockR, cy + lockR);
+    ctx.moveTo(cx + lockR, cy - lockR);
+    ctx.lineTo(cx - lockR, cy + lockR);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
 function drawRouteChevrons(
   ctx: CanvasRenderingContext2D,
   vp: BoardViewport,
+  stage: StageDef,
+  reverseTrack: boolean,
   timeSec: number,
 ) {
   ctx.save();
   const phase = (timeSec * 1.4) % 1;
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.34)';
+  ctx.strokeStyle = reverseTrack ? 'rgba(56, 189, 248, 0.42)' : 'rgba(251, 191, 36, 0.34)';
   ctx.lineWidth = Math.max(1.5, vp.tileSize * 0.055);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  for (let i = 0; i < LANE_WAYPOINTS.length - 1; i++) {
-    const a = LANE_WAYPOINTS[i];
-    const b = LANE_WAYPOINTS[i + 1];
-    const ax = vp.offsetX + (a.col + 0.5) * vp.tileSize;
-    const ay = vp.offsetY + (a.row + 0.5) * vp.tileSize;
-    const bx = vp.offsetX + (b.col + 0.5) * vp.tileSize;
-    const by = vp.offsetY + (b.row + 0.5) * vp.tileSize;
-    const angle = Math.atan2(by - ay, bx - ax);
-    const t = phase;
-    const px = ax + (bx - ax) * t;
-    const py = ay + (by - ay) * t;
-    const sz = vp.tileSize * 0.15;
+  const lanes = getEffectiveStageLanes(stage, reverseTrack);
+  for (const lane of lanes) {
+    for (let i = 0; i < lane.length - 1; i++) {
+      const a = lane[i];
+      const b = lane[i + 1];
+      const ax = vp.offsetX + (a.col + 0.5) * vp.tileSize;
+      const ay = vp.offsetY + (a.row + 0.5) * vp.tileSize;
+      const bx = vp.offsetX + (b.col + 0.5) * vp.tileSize;
+      const by = vp.offsetY + (b.row + 0.5) * vp.tileSize;
+      const angle = Math.atan2(by - ay, bx - ax);
+      const t = phase;
+      const px = ax + (bx - ax) * t;
+      const py = ay + (by - ay) * t;
+      const sz = vp.tileSize * 0.15;
 
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(angle);
-    ctx.beginPath();
-    ctx.moveTo(-sz * 0.65, -sz * 0.7);
-    ctx.lineTo(sz * 0.55, 0);
-    ctx.lineTo(-sz * 0.65, sz * 0.7);
-    ctx.stroke();
-    ctx.restore();
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(-sz * 0.65, -sz * 0.7);
+      ctx.lineTo(sz * 0.55, 0);
+      ctx.lineTo(-sz * 0.65, sz * 0.7);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
+  ctx.restore();
+}
+
+function drawMeleeSlash(
+  ctx: CanvasRenderingContext2D,
+  vp: BoardViewport,
+  slash: MeleeSlash,
+) {
+  const ratio = Math.max(0, Math.min(1, slash.life / Math.max(0.01, slash.maxLife)));
+  const progress = 1 - ratio;
+  const ts = vp.tileSize;
+  const hx = vp.offsetX + slash.x * ts;
+  const hy = vp.offsetY + slash.y * ts;
+  const tx = vp.offsetX + slash.targetX * ts;
+  const ty = vp.offsetY + slash.targetY * ts;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (slash.heroId === 'storm_knight') {
+    // Sven Great Cleave: wide forward sweeping arc cone from Sven toward target
+    const cleaveR = Math.max(ts * 0.72, slash.radius * ts * (0.62 + progress * 0.34));
+    ctx.translate(hx, hy);
+    ctx.rotate(slash.angle);
+    ctx.globalAlpha = ratio * 0.42;
+    ctx.fillStyle = slash.isCrit ? '#fb7185' : '#60a5fa';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, cleaveR, -0.78, 0.78);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = Math.min(1, ratio * 1.15);
+    ctx.strokeStyle = slash.isCrit ? '#fde047' : '#93c5fd';
+    ctx.lineWidth = Math.max(3, ts * 0.085 * ratio);
+    ctx.beginPath();
+    ctx.arc(0, 0, cleaveR, -0.76, 0.76);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1.4, ts * 0.038 * ratio);
+    ctx.beginPath();
+    ctx.arc(0, 0, cleaveR * 0.96, -0.64, 0.64);
+    ctx.stroke();
+  } else if (slash.heroId === 'earthwarden') {
+    // Earthshaker Enchant Totem slam: radiating molten ground cracks right at impact
+    const crackR = ts * (0.48 + progress * 0.55);
+    ctx.translate(tx, ty);
+    ctx.globalAlpha = Math.min(1, ratio * 1.2);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = Math.max(2.4, ts * 0.07 * ratio);
+    for (let k = 0; k < 5; k++) {
+      const a = slash.angle + ((k - 2) * Math.PI) / 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * crackR * 0.52, Math.sin(a) * crackR * 0.52);
+      ctx.lineTo(Math.cos(a + 0.16) * crackR, Math.sin(a + 0.16) * crackR);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.5)';
+    ctx.beginPath();
+    ctx.arc(0, 0, ts * 0.24 * ratio, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (slash.heroId === 'juggernaut') {
+    // Juggernaut Blade Dance: crisp curving katana slash right across the target
+    const r = ts * (0.42 + progress * 0.18);
+    ctx.translate(tx, ty);
+    ctx.rotate(slash.angle);
+    ctx.globalAlpha = Math.min(1, ratio * 1.2);
+    ctx.strokeStyle = slash.isCrit ? '#fde047' : '#fb7185';
+    ctx.lineWidth = Math.max(3, ts * (slash.isCrit ? 0.1 : 0.075) * ratio);
+    ctx.beginPath();
+    ctx.arc(-r * 0.45, 0, r * 1.15, -0.92, 0.92);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fff1f2';
+    ctx.lineWidth = Math.max(1.5, ts * 0.036 * ratio);
+    ctx.beginPath();
+    ctx.arc(-r * 0.35, 0, r * 1.12, -0.75, 0.75);
+    ctx.stroke();
+  } else {
+    // Phantom Assassin Coup de Grace: lethal instant phantom blade flash (crimson X-slash on crit)
+    const arm = ts * (slash.isCrit ? 0.58 : 0.38) * (0.85 + progress * 0.3);
+    ctx.translate(tx, ty);
+    ctx.rotate(slash.angle);
+    ctx.globalAlpha = Math.min(1, ratio * 1.25);
+
+    if (slash.isCrit) {
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = Math.max(3.5, ts * 0.1 * ratio);
+      ctx.beginPath();
+      ctx.moveTo(-arm, -arm * 0.75);
+      ctx.lineTo(arm, arm * 0.75);
+      ctx.moveTo(-arm, arm * 0.75);
+      ctx.lineTo(arm, -arm * 0.75);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fecdd3';
+      ctx.lineWidth = Math.max(1.6, ts * 0.04 * ratio);
+      ctx.beginPath();
+      ctx.moveTo(-arm * 0.85, -arm * 0.64);
+      ctx.lineTo(arm * 0.85, arm * 0.64);
+      ctx.moveTo(-arm * 0.85, arm * 0.64);
+      ctx.lineTo(arm * 0.85, -arm * 0.64);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = Math.max(2.6, ts * 0.072 * ratio);
+      ctx.beginPath();
+      ctx.moveTo(-arm * 0.85, -arm * 0.45);
+      ctx.lineTo(arm * 0.85, arm * 0.45);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ccfbf1';
+      ctx.lineWidth = Math.max(1.2, ts * 0.032 * ratio);
+      ctx.beginPath();
+      ctx.moveTo(-arm * 0.72, -arm * 0.38);
+      ctx.lineTo(arm * 0.72, arm * 0.38);
+      ctx.stroke();
+    }
+  }
+
   ctx.restore();
 }
 
@@ -700,46 +918,18 @@ function drawProjectile(
     ctx.closePath();
     ctx.fill();
   } else if (p.heroId === 'sniper') {
-    // High-velocity golden tracer bullet with muzzle streak
+    // High-velocity golden tracer bullet with long muzzle streak
     ctx.rotate(angle);
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
     ctx.lineWidth = Math.max(2, r * 0.52);
     ctx.beginPath();
-    ctx.moveTo(-r * 2.4, 0);
+    ctx.moveTo(-r * 2.8, 0);
     ctx.lineTo(0, 0);
     ctx.stroke();
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
     ctx.ellipse(r * 0.45, 0, r * 0.95, r * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
-  } else if (p.heroId === 'phantom_assassin') {
-    // Spinning phantom teal Stifling Dagger
-    ctx.rotate(timeSec * 18 + p.id);
-    ctx.fillStyle = p.isCrit ? '#fb7185' : '#2dd4bf';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(r * 1.65, 0);
-    ctx.lineTo(-r * 0.4, -r * 0.55);
-    ctx.lineTo(-r * 1.1, 0);
-    ctx.lineTo(-r * 0.4, r * 0.55);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (p.heroId === 'juggernaut' || p.heroId === 'storm_knight') {
-    // Sweeping crescent blade slash / Storm Hammer arc
-    ctx.rotate(angle);
-    ctx.strokeStyle = p.isCrit ? '#fde047' : p.color;
-    ctx.lineWidth = Math.max(2.6, r * 0.72);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(-r * 0.35, 0, r * 1.35, -0.95, 0.95);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(-r * 0.2, 0, r * 1.32, -0.7, 0.7);
-    ctx.stroke();
   } else if (p.heroId === 'crystal_maiden') {
     // Rotating faceted ice shard diamond
     ctx.rotate(timeSec * 9 + p.id);
@@ -781,14 +971,10 @@ function drawProjectile(
     ctx.arc(r * 0.2, 0, r * 0.45, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Earthshaker molten fissure stone
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.05, 0, Math.PI * 2);
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#fef3c7';
-    ctx.lineWidth = 1.3;
-    ctx.stroke();
   }
 
   ctx.restore();
@@ -804,6 +990,8 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
 
   if (creep.dead) {
     ctx.globalAlpha = Math.max(0, creep.koTimer / 0.3);
+  } else if (creep.phaseTimer > 0) {
+    ctx.globalAlpha = 0.62;
   }
 
   // Roshan slam telegraph ring
@@ -816,7 +1004,7 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
   }
 
   // Necro Acolyte heal-cast telegraph glow shortly before healing allies
-  if (creep.type === 'acolyte' && !creep.dead && creep.abilityTimer < 0.75) {
+  if (creep.type === 'acolyte' && !creep.dead && creep.hexTimer <= 0 && creep.abilityTimer < 0.75) {
     const pulse = 0.7 + Math.sin(timeSec * 14) * 0.3;
     ctx.beginPath();
     ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2);
@@ -825,12 +1013,12 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
     ctx.stroke();
   }
 
-  // Night Stalker sprint wing-trail aura when sprinting (+55% speed)
-  if (creep.type === 'wolf' && !creep.dead && creep.sprintTimer > 1.9) {
+  // Night Stalker sprint wing-trail aura when sprinting (+55% speed) or Shadow Phasing
+  if (creep.type === 'wolf' && !creep.dead && (creep.sprintTimer > 1.9 || creep.phaseTimer > 0)) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(creep.angle);
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.72)';
+    ctx.strokeStyle = creep.phaseTimer > 0 ? 'rgba(232, 121, 249, 0.85)' : 'rgba(192, 132, 252, 0.72)';
     ctx.lineWidth = 1.6;
     for (const offsetY of [-r * 0.55, 0, r * 0.55]) {
       ctx.beginPath();
@@ -839,6 +1027,24 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // Dire Ghoul Unholy Frenzy crimson surge aura
+  if (!creep.dead && creep.frenzyTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.28, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.82)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Iron Fortify steel plating ring
+  if (!creep.dead && creep.fortifyTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.32, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
   }
 
   // Ground shadow + subtle faction underglow so dark Dire armor pops on stone lane
@@ -850,7 +1056,11 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
   if (!creep.dead) {
     ctx.beginPath();
     ctx.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
-    if (creep.slowTimer > 0) {
+    if (creep.hexTimer > 0) {
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.92)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    } else if (creep.slowTimer > 0) {
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
       ctx.lineWidth = 1.8;
       ctx.stroke();
@@ -892,6 +1102,32 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
     ctx.restore();
   }
 
+  // Active Protective Shield Dome (Fortified Barrier / Bone Ward / Aegis Shell)
+  if (creep.shieldHp > 0 && !creep.dead) {
+    const isAegis = creep.type === 'roshan';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.18, 0, Math.PI * 2);
+    ctx.fillStyle = isAegis ? 'rgba(250, 204, 21, 0.14)' : 'rgba(56, 189, 248, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = isAegis ? 'rgba(251, 191, 36, 0.85)' : 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+
+  // Voodoo Hex curse diamond indicator
+  if (creep.hexTimer > 0 && !creep.dead) {
+    const hx = cx;
+    const hy = cy - r - 17;
+    ctx.fillStyle = '#e879f9';
+    ctx.beginPath();
+    ctx.moveTo(hx, hy - 4);
+    ctx.lineTo(hx + 4, hy);
+    ctx.lineTo(hx, hy + 4);
+    ctx.lineTo(hx - 4, hy);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   // Frost slow crystal glint
   if (creep.slowTimer > 0 && !creep.dead) {
     ctx.fillStyle = 'rgba(103, 232, 249, 0.78)';
@@ -917,19 +1153,23 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
     }
   }
 
-  // Smart Health Bar (Clean-Screen: subtle slim bar when untouched, detailed segmented bar + trailing damage ghost when damaged/debuffed/boss)
+  // Smart Health & Shield Bar
   if (!creep.dead) {
     const ratio = Math.max(0, Math.min(1, creep.hp / creep.maxHp));
     const displayRatio = Math.max(
       ratio,
       Math.min(1, (creep.displayHp ?? creep.hp) / creep.maxHp),
     );
+    const totalArmor = creep.armor + creep.bonusArmor;
     const isImportant =
       creep.hp < creep.maxHp ||
+      creep.shieldHp > 0 ||
       creep.type === 'roshan' ||
       creep.armorShred > 0 ||
+      creep.bonusArmor > 0 ||
       creep.slowTimer > 0 ||
-      creep.stunTimer > 0;
+      creep.stunTimer > 0 ||
+      creep.hexTimer > 0;
 
     const barW = Math.max(24, r * 2.45);
     const barH = creep.type === 'roshan' ? 6 : isImportant ? 4.5 : 2.5;
@@ -956,13 +1196,38 @@ function drawCreep(ctx: CanvasRenderingContext2D, vp: BoardViewport, creep: Cree
             : '#ef4444';
     ctx.fillRect(bx, by, barW * ratio, barH);
 
-    // Armor shield indicator on armored or shredded creeps
-    const effectiveArmor = creep.armor - creep.armorShred;
-    if (creep.armor >= 5 || creep.armorShred > 0) {
+    // Reactive Shield Bar stacked directly above HP bar
+    if (creep.shieldHp > 0 && creep.maxShieldHp > 0) {
+      const shieldRatio = Math.max(0, Math.min(1, creep.shieldHp / creep.maxShieldHp));
+      const sy = by - 3.5;
+      ctx.fillStyle = 'rgba(6, 10, 18, 0.85)';
+      ctx.fillRect(bx - 1, sy - 1, barW + 2, 3);
+      ctx.fillStyle = creep.type === 'roshan' ? '#fde047' : '#38bdf8';
+      ctx.fillRect(bx, sy, barW * shieldRatio, 2);
+    }
+
+    // Dire Ghoul active Regrow pulse dot
+    if (
+      creep.type === 'melee' &&
+      creep.hexTimer <= 0 &&
+      creep.timeSinceHit >= 1.35 &&
+      creep.hp < creep.maxHp
+    ) {
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.arc(bx + barW + 5, by + barH * 0.5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Armor shield indicator on armored, fortified, or shredded creeps
+    const effectiveArmor = totalArmor - creep.armorShred;
+    if (totalArmor >= 5 || creep.armorShred > 0) {
       const shieldX = bx - 8;
       const shieldY = by + barH * 0.5;
-      ctx.fillStyle = creep.armorShred > 0 ? '#991b1b' : '#334155';
-      ctx.strokeStyle = creep.armorShred > 0 ? '#fb7185' : '#cbd5e1';
+      ctx.fillStyle =
+        creep.armorShred > 0 ? '#991b1b' : creep.bonusArmor > 0 ? '#1d4ed8' : '#334155';
+      ctx.strokeStyle =
+        creep.armorShred > 0 ? '#fb7185' : creep.bonusArmor > 0 ? '#93c5fd' : '#cbd5e1';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(shieldX, shieldY - 4.5);

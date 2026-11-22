@@ -8,7 +8,7 @@ interface GoldIncomeHudProps {
   currentWave: number;
 }
 
-export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = ({
+export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = React.memo(({
   goldByWave,
   currentWave,
 }) => {
@@ -68,8 +68,9 @@ export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = ({
     };
   }, [goldByWave, currentWave]);
 
-  // Expanded D3 breakdown chart geometry
+  // Expanded D3 breakdown chart geometry (skip computation while collapsed)
   const detail = useMemo(() => {
+    if (!expanded) return null;
     const w = 304;
     const h = 116;
     const pad = { top: 10, right: 8, bottom: 20, left: 32 };
@@ -110,7 +111,7 @@ export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = ({
       linePath: earnedPoints.length >= 2 ? lineGen(earnedPoints) ?? '' : '',
       areaPath: earnedPoints.length >= 2 ? areaGen(earnedPoints) ?? '' : '',
     };
-  }, [goldByWave, currentWave]);
+  }, [expanded, goldByWave, currentWave]);
 
   const inspectedWaveNum =
     hoveredWave ?? (currentWave >= 1 ? currentWave : 1);
@@ -212,7 +213,7 @@ export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = ({
       </button>
 
       {/* Expandable D3 Gold Income Per Wave Breakdown */}
-      {expanded && (
+      {expanded && detail && (
         <div
           role="region"
           aria-label="Gold Income Per Wave Chart"
@@ -421,4 +422,4 @@ export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = ({
       )}
     </div>
   );
-};
+});

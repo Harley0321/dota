@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Clock,
   Crosshair,
   FastForward,
+  Lock,
   MapPin,
   Pause,
   Play,
+  Repeat,
   RotateCcw,
   Settings,
   Shield,
@@ -19,11 +22,20 @@ import {
   X,
 } from 'lucide-react';
 import { ACHIEVEMENT_CATALOG } from '../game/achievements';
-import { HERO_BY_ID, HERO_LIST, ITEM_BY_ID, ITEM_LIST, SPELL_LIST } from '../game/data';
+import {
+  GAME_MODE_BY_ID,
+  HERO_BY_ID,
+  HERO_LIST,
+  ITEM_BY_ID,
+  ITEM_LIST,
+  SPELL_LIST,
+  STAGE_BY_ID,
+} from '../game/data';
 import {
   calculateHeroDps,
   calculateTowerStats,
   canAfford,
+  computeMasteryBonuses,
   getNextWavePreview,
   getSellValue,
   getUpgradeCost,
@@ -42,10 +54,12 @@ interface BattleHudProps {
   onSelectBuildHero: (heroId: HeroId | null) => void;
   onSelectSpell: (spellId: SpellId) => void;
   onStartWave: () => void;
+  onToggleAutoWave: () => void;
   onToggleSpeed: () => void;
   onToggleMute: () => void;
   onPause: () => void;
   onRestart: () => void;
+  onOpenMastery: () => void;
   onOpenForge: () => void;
   onOpenAchievements: () => void;
   onOpenSettings: () => void;
@@ -68,6 +82,7 @@ const SHORT_SPELL_LABELS: Record<SpellId, string> = {
   laguna: 'Laguna',
   frost_nova: 'Frost',
   glyph: 'Glyph',
+  voodoo_hex: 'Hex',
 };
 
 const SHORT_HERO_LABELS: Record<HeroId, string> = {
@@ -90,7 +105,14 @@ const TARGET_PRIORITY_OPTIONS: Array<{ id: TargetPriority; label: string; hint: 
   { id: 'close', label: 'Close', hint: 'Nearest creep to hero [T]' },
 ];
 
-export const BattleHud: React.FC<BattleHudProps> = ({
+function formatGameClock(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safeSeconds / 60);
+  const secs = safeSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   hud,
   customPortraits,
   hudCollapsed,
@@ -98,10 +120,12 @@ export const BattleHud: React.FC<BattleHudProps> = ({
   onSelectBuildHero,
   onSelectSpell,
   onStartWave,
+  onToggleAutoWave,
   onToggleSpeed,
   onToggleMute,
   onPause,
   onRestart,
+  onOpenMastery,
   onOpenForge,
   onOpenAchievements,
   onOpenSettings,
@@ -114,8 +138,16 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 }) => {
   const [waveIntelOpen, setWaveIntelOpen] = useState(false);
 
-  const unlockedCount = Object.keys(hud.unlockedAchievements).length;
+  const unlockedCount = useMemo(
+    () => Object.keys(hud.unlockedAchievements).length,
+    [hud.unlockedAchievements],
+  );
   const totalAchievements = ACHIEVEMENT_CATALOG.length;
+  const activeMode = GAME_MODE_BY_ID[hud.gameMode];
+  const masteryBonuses = useMemo(
+    () => computeMasteryBonuses(hud.masteryRanks, hud.masteryActive),
+    [hud.masteryRanks, hud.masteryActive],
+  );
   const selectedTower = hud.selectedTower;
   const selectedTowerHero = selectedTower ? HERO_BY_ID[selectedTower.heroId] : null;
   const selectedTowerStats =
@@ -125,6 +157,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           selectedTower.level,
           selectedTower.items,
           hud.glyphActiveTimer > 0,
+          masteryBonuses,
         )
       : null;
   const selectedTowerDps = selectedTowerStats ? calculateHeroDps(selectedTowerStats) : 0;
@@ -135,6 +168,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           (selectedTower.level + 1) as 2 | 3,
           selectedTower.items,
           hud.glyphActiveTimer > 0,
+          masteryBonuses,
         )
       : null;
   const nextLevelDpsDelta =
@@ -157,21 +191,31 @@ export const BattleHud: React.FC<BattleHudProps> = ({
     ? HERO_BY_ID[hud.selectedBuildHero]
     : null;
   const selectedBuildHeroDps = selectedBuildHeroDef
-    ? calculateHeroDps(calculateTowerStats(selectedBuildHeroDef, 1, [], hud.glyphActiveTimer > 0))
+    ? calculateHeroDps(
+        calculateTowerStats(
+          selectedBuildHeroDef,
+          1,
+          [],
+          hud.glyphActiveTimer > 0,
+          masteryBonuses,
+        ),
+      )
     : 0;
 
-  const hpCritical = hud.ancientHp <= 6;
-  const nextWavePreview = getNextWavePreview(
-    hud.wave,
-    hud.totalWaves,
-    hud.endlessMode,
+  const hpCritical = hud.ancientHp <= Math.max(1, Math.floor(hud.maxAncientHp * 0.3));
+  const nextWavePreview = useMemo(
+    () => getNextWavePreview(hud.wave, hud.totalWaves, hud.endlessMode, hud.gameMode),
+    [hud.wave, hud.totalWaves, hud.endlessMode, hud.gameMode],
   );
   const nextIsBoss = nextWavePreview?.featuredType === 'roshan';
   const glyphActive = hud.glyphActiveTimer > 0;
   const interWaveCountdownActive =
     !hud.waveActive && hud.nextWaveTimer > 0 && nextWavePreview !== null;
   const earlySendBonus =
-    interWaveCountdownActive && hud.nextWaveTimer > 0.2
+    activeMode.allowWaveBonusGold &&
+    !activeMode.continuousWaves &&
+    interWaveCountdownActive &&
+    hud.nextWaveTimer > 0.2
       ? Math.max(2, Math.round(hud.nextWaveTimer * 1.5))
       : 0;
   const countdownSecs = Math.max(1, Math.ceil(hud.nextWaveTimer));
@@ -188,241 +232,258 @@ export const BattleHud: React.FC<BattleHudProps> = ({
     hud.tacticalPings.length > 0
       ? hud.tacticalPings[hud.tacticalPings.length - 1]
       : null;
+  const isFastForward = hud.speedMultiplier > 1;
+  const isTurbo = hud.speedMultiplier === 3;
+  const supplyCapped = hud.maxTowers !== null && hud.towersCount >= hud.maxTowers;
+  const formattedClock = formatGameClock(hud.elapsedSeconds);
+  const activeStage = STAGE_BY_ID[hud.stageId];
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-2">
       {/* Compact Top Perimeter Bar */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1 sm:gap-2">
-        {/* Top-Left Readouts + D3 Gold Income Chart */}
-        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3 rounded-md border border-amber-500/25 bg-[#0c1018]/92 px-1.5 sm:px-2.5 py-1 shadow-md shrink-0">
-            {/* Ancient HP */}
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <svg viewBox="0 0 24 24" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true">
-                <polygon
-                  points="12,2 20,12 12,22 4,12"
-                  fill={hpCritical ? '#ef4444' : '#10b981'}
-                  stroke="#e2e8f0"
-                  strokeWidth="1.5"
-                />
-              </svg>
-              <div className="flex items-baseline gap-1 leading-none">
-                <span className="hidden sm:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Ancient
+      <div className="relative flex flex-col gap-1">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1 sm:gap-2">
+          {/* Top-Left Readouts + D3 Gold Income Chart */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2.5 rounded-md border border-amber-500/25 bg-[#0c1018]/92 px-1.5 sm:px-2.5 py-1 shadow-md shrink-0">
+              {/* Ancient HP */}
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <svg viewBox="0 0 24 24" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true">
+                  <polygon
+                    points="12,2 20,12 12,22 4,12"
+                    fill={hpCritical ? '#ef4444' : '#10b981'}
+                    stroke="#e2e8f0"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+                <div className="flex items-baseline gap-1 leading-none">
+                  <span className="hidden sm:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                    Ancient
+                  </span>
+                  <span
+                    className={`font-mono-num text-[11px] sm:text-sm font-bold hud-text-stroke ${
+                      hpCritical ? 'text-red-400' : 'text-emerald-300'
+                    }`}
+                  >
+                    {hud.ancientHp}/{hud.maxAncientHp}
+                  </span>
+                </div>
+              </div>
+
+              <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+
+              {/* Gold */}
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <svg viewBox="0 0 24 24" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true">
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    fill="#f59e0b"
+                    stroke="#fef3c7"
+                    strokeWidth="1.5"
+                  />
+                  <circle cx="12" cy="12" r="4.5" fill="none" stroke="#78350f" strokeWidth="1.5" />
+                </svg>
+                <div className="flex items-baseline gap-1 leading-none">
+                  <span className="hidden sm:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                    Gold
+                  </span>
+                  <span className="font-mono-num text-[11px] sm:text-sm font-bold text-amber-300 hud-text-stroke">
+                    {hud.gold}
+                  </span>
+                </div>
+              </div>
+
+              <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+
+              {/* Stage, Mode & Wave */}
+              <div className="flex items-center gap-1 leading-none">
+                {hud.gameMode !== 'standard' && (
+                  <span
+                    data-testid="active-mode-badge"
+                    title={`${activeMode.name}: ${activeMode.rulesHint}`}
+                    className="hidden sm:inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap"
+                    style={{ borderColor: `${activeMode.badgeColor}88` }}
+                  >
+                    {activeMode.shortName}
+                  </span>
+                )}
+                <span
+                  data-testid="active-stage-badge"
+                  title={`${activeStage.name} (${activeStage.inspiredBy})`}
+                  className="hidden xl:inline text-[10px] font-bold tracking-wide text-amber-300/90 uppercase"
+                >
+                  {activeStage.shortName} ·
                 </span>
+                <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <span className="sm:hidden">W</span>
+                  <span className="hidden sm:inline">Wave</span>
+                </span>
+                <span className="font-mono-num text-[11px] sm:text-sm font-bold text-slate-100 hud-text-stroke">
+                  {hud.wave}/{hud.totalWaves}
+                </span>
+              </div>
+
+              {hud.maxTowers !== null && (
+                <>
+                  <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+                  <div
+                    data-testid="supply-cap-badge"
+                    title={`${activeMode.shortName} Hero Supply Cap: ${hud.towersCount} of ${hud.maxTowers}`}
+                    className={`flex items-baseline gap-1 leading-none font-mono-num text-[10px] sm:text-xs font-bold ${
+                      supplyCapped ? 'text-rose-300' : 'text-purple-300'
+                    }`}
+                  >
+                    <span className="hidden md:inline text-[9px] font-semibold uppercase text-slate-400">
+                      Cap
+                    </span>
+                    <span>
+                      {hud.towersCount}/{hud.maxTowers}
+                    </span>
+                  </div>
+                </>
+              )}
+
+              <div className="hidden sm:block h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+
+              {/* Kills */}
+              <div className="hidden sm:flex items-baseline gap-1 leading-none">
+                <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                  Slain
+                </span>
+                <span className="font-mono-num text-xs sm:text-sm font-bold text-slate-200 hud-text-stroke">
+                  {hud.kills}
+                </span>
+              </div>
+
+              <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+
+              {/* Battle Clock + Fast Forward / Turbo Mode Indicator */}
+              <div
+                data-testid="battle-game-clock"
+                aria-label={`Battle clock ${formattedClock}${isFastForward ? `, ${isTurbo ? 'turbo 3x' : 'fast forward 2x'} active` : ''}`}
+                className="flex items-center gap-1 sm:gap-1.5 leading-none"
+              >
+                <Clock
+                  className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${
+                    isTurbo ? 'text-rose-300' : isFastForward ? 'text-amber-300' : 'text-slate-400'
+                  }`}
+                  aria-hidden="true"
+                />
                 <span
                   className={`font-mono-num text-[11px] sm:text-sm font-bold hud-text-stroke ${
-                    hpCritical ? 'text-red-400' : 'text-emerald-300'
+                    isTurbo ? 'text-rose-300' : isFastForward ? 'text-amber-300' : 'text-slate-200'
                   }`}
                 >
-                  {hud.ancientHp}/{hud.maxAncientHp}
+                  {formattedClock}
                 </span>
+
+                {isFastForward && (
+                  <span
+                    data-testid="fast-forward-indicator"
+                    role="status"
+                    aria-live="polite"
+                    title={`${isTurbo ? 'Turbo' : 'Fast Forward'} mode active (${hud.speedMultiplier}x simulation speed)`}
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
+                      isTurbo
+                        ? 'border-rose-400/70 bg-rose-500/20 text-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.35)]'
+                        : 'border-amber-400/60 bg-amber-500/20 text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.3)]'
+                    }`}
+                  >
+                    <FastForward
+                      className={`h-2.5 w-2.5 sm:h-3 sm:w-3 animate-pulse shrink-0 ${
+                        isTurbo ? 'text-rose-300' : 'text-amber-300'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      <span className="hidden md:inline">{isTurbo ? 'TURBO ' : 'FAST '}</span>
+                      <span className="font-mono-num">{hud.speedMultiplier}×</span>
+                    </span>
+                  </span>
+                )}
               </div>
             </div>
 
-            <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
-
-            {/* Gold */}
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <svg viewBox="0 0 24 24" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true">
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  fill="#f59e0b"
-                  stroke="#fef3c7"
-                  strokeWidth="1.5"
-                />
-                <circle cx="12" cy="12" r="4.5" fill="none" stroke="#78350f" strokeWidth="1.5" />
-              </svg>
-              <div className="flex items-baseline gap-1 leading-none">
-                <span className="hidden sm:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Gold
-                </span>
-                <span className="font-mono-num text-[11px] sm:text-sm font-bold text-amber-300 hud-text-stroke">
-                  {hud.gold}
-                </span>
-              </div>
-            </div>
-
-            <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
-
-            {/* Wave */}
-            <div className="flex items-baseline gap-0.5 sm:gap-1 leading-none">
-              <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
-                <span className="sm:hidden">W</span>
-                <span className="hidden sm:inline">Wave</span>
-              </span>
-              <span className="font-mono-num text-[11px] sm:text-sm font-bold text-slate-100 hud-text-stroke">
-                {hud.wave}/{hud.totalWaves}
-              </span>
-            </div>
-
-            <div className="hidden sm:block h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
-
-            {/* Kills */}
-            <div className="hidden sm:flex items-baseline gap-1 leading-none">
-              <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
-                Slain
-              </span>
-              <span className="font-mono-num text-xs sm:text-sm font-bold text-slate-200 hud-text-stroke">
-                {hud.kills}
-              </span>
-            </div>
+            <GoldIncomeHud goldByWave={hud.goldByWave} currentWave={hud.wave} />
           </div>
 
-          <GoldIncomeHud goldByWave={hud.goldByWave} currentWave={hud.wave} />
-        </div>
-
-        {/* Top-Center Slot: Roshan Boss Bar (Priority) -> Status Banner -> Inter-Wave Countdown */}
-        {bossCreep ? (
-          <div
-            data-testid="roshan-boss-bar"
-            aria-label={`${bossCreep.name} boss health: ${bossCreep.hp} of ${bossCreep.maxHp}`}
-            className="pointer-events-auto flex min-w-[200px] sm:min-w-[260px] flex-col gap-1 rounded-md border border-amber-500/55 bg-[#120d0a]/95 px-2.5 py-1 shadow-lg"
-          >
-            <div className="flex items-center justify-between gap-3 text-[10px] font-bold leading-none">
-              <span className="font-display text-amber-300 tracking-wide">
-                {bossCreep.name}
-              </span>
-              <span className="font-mono-num text-slate-200">
-                {bossCreep.hp.toLocaleString()}/{bossCreep.maxHp.toLocaleString()}
-                <span className="mx-1 text-slate-500" aria-hidden="true">·</span>
-                <span className={bossCreep.armorShred > 0 ? 'text-rose-300' : 'text-slate-300'}>
-                  ARM {Math.round(bossCreep.armor - bossCreep.armorShred)}
-                </span>
-              </span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
-              <div
-                className="h-full bg-gradient-to-r from-red-600 via-amber-500 to-amber-300 transition-[width] duration-150"
-                style={{ width: `${bossHpPct}%` }}
-              />
-            </div>
-          </div>
-        ) : hud.recentLevelUp && recentLevelUpHero ? (
-          <button
-            type="button"
-            data-testid="hero-levelup-banner"
-            onClick={() => onFocusTower(hud.recentLevelUp!.towerId)}
-            aria-label={`${hud.recentLevelUp.heroName} leveled up to Level ${hud.recentLevelUp.newLevel}. Click to inspect hero.`}
-            className="pointer-events-auto animate-level-up-pop flex items-center gap-2 rounded-md border border-amber-300/75 bg-[#161209]/95 px-2.5 py-1 text-left shadow-lg transition-colors hover:border-amber-200 hover:bg-[#1e170a] cursor-pointer"
-          >
-            <img
-              src={customPortraits[hud.recentLevelUp.heroId] ?? recentLevelUpHero.portraitSrc}
-              alt={hud.recentLevelUp.heroName}
-              referrerPolicy="no-referrer"
-              className="h-6 w-9 rounded border border-amber-300/70 object-cover object-top shrink-0"
-            />
-            <span className="flex items-center gap-1 text-[11px] font-bold text-amber-200 whitespace-nowrap">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300 animate-level-sparkle shrink-0" aria-hidden="true" />
-              <span className="font-display text-amber-300">{hud.recentLevelUp.heroName}</span>
-              <span className="text-slate-100">reached Lv{hud.recentLevelUp.newLevel}!</span>
-            </span>
-            <Sparkles
-              className="hidden sm:block h-3.5 w-3.5 text-amber-300 animate-level-sparkle shrink-0"
-              style={{ animationDelay: '0.28s' }}
-              aria-hidden="true"
-            />
-          </button>
-        ) : latestPing ? (
-          <div
-            data-testid="tactical-ping-indicator"
-            aria-live="polite"
-            aria-label={`Tactical ping: ${latestPing.label} at tile ${latestPing.col + 1}, ${latestPing.row + 1}, ${Math.max(1, Math.ceil(latestPing.life))} seconds remaining`}
-            className="flex items-center gap-1.5 rounded-md border bg-[#0d1320]/95 px-2.5 py-0.5 text-[11px] font-bold shadow"
-            style={{ borderColor: `${latestPing.color}88` }}
-          >
-            {latestPing.kind === 'danger' ? (
-              <AlertTriangle className="h-3.5 w-3.5 text-red-400 shrink-0" aria-hidden="true" />
-            ) : latestPing.kind === 'defend' ? (
-              <Shield className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-            ) : (
-              <MapPin
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  latestPing.kind === 'build' ? 'text-sky-400' : 'text-amber-300'
-                }`}
-                aria-hidden="true"
-              />
-            )}
-            <span style={{ color: latestPing.color }}>{latestPing.label}</span>
-            <span className="font-mono-num text-[10px] font-medium text-slate-300">
-              · {latestPing.col + 1},{latestPing.row + 1} · {Math.max(1, Math.ceil(latestPing.life))}s
-            </span>
-          </div>
-        ) : hud.statusMessage ? (
-          <div className="hidden lg:flex items-center gap-2 rounded border border-amber-400/30 bg-[#0d1320]/95 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 shadow">
-            <span>{hud.statusMessage}</span>
-            {interWaveCountdownActive && nextWavePreview && (
-              <span className="font-mono-num text-amber-300">
-                · W{nextWavePreview.wave} in {countdownSecs}s
-              </span>
-            )}
-          </div>
-        ) : (
-          interWaveCountdownActive &&
-          nextWavePreview && (
-            <div
-              data-testid="top-wave-countdown"
-              aria-live="polite"
-              aria-label={`Next Wave ${nextWavePreview.wave} spawns in ${countdownSecs} seconds`}
-              className={`${
-                hudCollapsed ? 'flex' : 'hidden lg:flex'
-              } items-center gap-1.5 rounded border border-amber-400/35 bg-[#0d1320]/95 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200 shadow`}
-            >
-              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90 shrink-0" aria-hidden="true">
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="6"
-                  fill="none"
-                  stroke="rgba(148, 163, 184, 0.25)"
-                  strokeWidth="2"
-                />
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="6"
-                  fill="none"
-                  stroke={countdownSecs <= 3 ? '#f59e0b' : '#34d399'}
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeDasharray={ringCircumference}
-                  strokeDashoffset={ringCircumference * (1 - countdownRatio)}
-                />
-              </svg>
-              <span>
-                Wave {nextWavePreview.wave} in{' '}
-                <span
-                  className={`font-mono-num font-bold ${
-                    countdownSecs <= 3 ? 'text-amber-300' : 'text-emerald-300'
-                  }`}
-                >
-                  {countdownSecs}s
-                </span>
-              </span>
-            </div>
-          )
-        )}
-
-        {/* Top-Right Compact Utility Controls */}
-        <div className="pointer-events-auto ml-auto sm:ml-0 flex items-center gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
+          {/* Top-Right Compact Utility Controls */}
+          <div className="pointer-events-auto ml-auto sm:ml-0 flex items-center gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
           <button
             type="button"
             tabIndex={-1}
+            data-testid="speed-toggle-btn"
             onClick={(e) => {
               e.currentTarget.blur();
               onToggleSpeed();
             }}
-            aria-label={`Toggle battle speed, currently ${hud.speedMultiplier}x`}
+            aria-label={`Cycle battle speed, currently ${hud.speedMultiplier}x`}
+            aria-pressed={isFastForward}
+            title={`Battle Speed ${hud.speedMultiplier}x — click to cycle 1x / 2x / 3x`}
             className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              hud.speedMultiplier === 2
-                ? 'bg-amber-500 text-slate-950'
-                : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+              isTurbo
+                ? 'bg-rose-500 text-slate-950 ring-1 ring-rose-300/80 shadow-[0_0_10px_rgba(244,63,94,0.35)]'
+                : isFastForward
+                  ? 'bg-amber-500 text-slate-950 ring-1 ring-amber-300/80 shadow-[0_0_10px_rgba(245,158,11,0.35)]'
+                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
             }`}
           >
-            <FastForward className="h-3 w-3" aria-hidden="true" />
+            <FastForward
+              className={`h-3 w-3 ${isFastForward ? 'animate-pulse' : ''}`}
+              aria-hidden="true"
+            />
             <span className="font-mono-num">{hud.speedMultiplier}x</span>
+            {isFastForward && (
+              <span className="hidden lg:inline text-[9px] font-extrabold uppercase tracking-wider">
+                {isTurbo ? 'Turbo' : 'Fast'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="auto-wave-toggle"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleAutoWave();
+            }}
+            aria-label={`Toggle Auto-Wave [A], currently ${hud.autoWave ? 'enabled' : 'disabled'}`}
+            aria-pressed={hud.autoWave}
+            title={
+              hud.autoWave
+                ? 'Auto-Wave ON [A] — Next wave launches automatically after 1.8s'
+                : 'Auto-Wave OFF [A] — Click to enable quick automatic waves'
+            }
+            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              hud.autoWave
+                ? 'bg-emerald-500 text-slate-950 ring-1 ring-emerald-300/70'
+                : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            <Repeat className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden md:inline">Auto</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-mastery-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenMastery();
+            }}
+            aria-label={`Open Citadel Mastery Tree (${hud.masteryShards} shards)`}
+            title={`Citadel Mastery Tree (${hud.masteryShards} Shards)`}
+            className="inline-flex h-6 sm:h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 sm:px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
+            <span className="hidden lg:inline">Mastery</span>
+            <span className="font-mono-num text-[10px] sm:text-[11px] text-amber-300">
+              {hud.masteryShards}
+            </span>
           </button>
 
           <button
@@ -434,10 +495,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
             }}
             aria-label={`View achievements (${unlockedCount} of ${totalAchievements} unlocked)`}
             title={`Achievements (${unlockedCount}/${totalAchievements})`}
-            className="inline-flex h-6 sm:h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 sm:px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trophy className="h-3 w-3 text-amber-300" aria-hidden="true" />
-            <span className="font-mono-num text-[10px] sm:text-[11px]">
+            <span className="font-mono-num text-[11px]">
               {unlockedCount}/{totalAchievements}
             </span>
           </button>
@@ -450,10 +511,10 @@ export const BattleHud: React.FC<BattleHudProps> = ({
               onOpenForge();
             }}
             aria-label="Open Arcane Forge image studio"
-            className="inline-flex h-6 sm:h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 sm:px-2 text-[11px] font-semibold text-amber-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden md:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-2 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            <span className="hidden md:inline">Forge</span>
+            <span>Forge</span>
           </button>
 
           <button
@@ -530,6 +591,155 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
+          </div>
+        </div>
+
+        {/* Centered Sub-Row: Roshan Boss Bar (Priority) -> Level-Up -> Ping -> Status -> Countdown */}
+        <div className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1 flex w-max max-w-[92vw] justify-center">
+          {bossCreep ? (
+            <div
+              data-testid="roshan-boss-bar"
+              aria-label={`${bossCreep.name} boss health: ${bossCreep.hp} of ${bossCreep.maxHp}`}
+              className="pointer-events-auto flex min-w-[210px] sm:min-w-[270px] flex-col gap-1 rounded-md border border-amber-500/55 bg-[#120d0a]/95 px-2.5 py-1 shadow-lg"
+            >
+              <div className="flex items-center justify-between gap-3 text-[10px] font-bold leading-none">
+                <span className="font-display text-amber-300 tracking-wide">
+                  {bossCreep.name}
+                </span>
+                <span className="font-mono-num text-slate-200">
+                  {bossCreep.hp.toLocaleString()}/{bossCreep.maxHp.toLocaleString()}
+                  {bossCreep.shieldHp > 0 && (
+                    <span className="ml-1 text-sky-300">
+                      (+{bossCreep.shieldHp.toLocaleString()} SHD)
+                    </span>
+                  )}
+                  <span className="mx-1 text-slate-500" aria-hidden="true">·</span>
+                  <span className={bossCreep.armorShred > 0 ? 'text-rose-300' : 'text-slate-300'}>
+                    ARM {Math.round(bossCreep.armor - bossCreep.armorShred)}
+                  </span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
+                <div
+                  className="h-full bg-gradient-to-r from-red-600 via-amber-500 to-amber-300 transition-[width] duration-150"
+                  style={{ width: `${bossHpPct}%` }}
+                />
+              </div>
+              {bossCreep.shieldHp > 0 && bossCreep.maxShieldHp > 0 && (
+                <div className="h-1 w-full overflow-hidden rounded-sm bg-slate-950">
+                  <div
+                    className="h-full bg-gradient-to-r from-sky-400 to-amber-200 transition-[width] duration-150"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (bossCreep.shieldHp / bossCreep.maxShieldHp) * 100))}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          ) : hud.recentLevelUp && recentLevelUpHero ? (
+            <button
+              type="button"
+              data-testid="hero-levelup-banner"
+              onClick={() => onFocusTower(hud.recentLevelUp!.towerId)}
+              aria-label={`${hud.recentLevelUp.heroName} leveled up to Level ${hud.recentLevelUp.newLevel}. Click to inspect hero.`}
+              className="pointer-events-auto animate-level-up-pop flex items-center gap-2 rounded-md border border-amber-300/75 bg-[#161209]/95 px-2.5 py-1 text-left shadow-lg transition-colors hover:border-amber-200 hover:bg-[#1e170a] cursor-pointer"
+            >
+              <img
+                src={customPortraits[hud.recentLevelUp.heroId] ?? recentLevelUpHero.portraitSrc}
+                alt={hud.recentLevelUp.heroName}
+                referrerPolicy="no-referrer"
+                className="h-6 w-9 rounded border border-amber-300/70 object-cover object-top shrink-0"
+              />
+              <span className="flex items-center gap-1 text-[11px] font-bold text-amber-200 whitespace-nowrap">
+                <Sparkles className="h-3.5 w-3.5 text-amber-300 animate-level-sparkle shrink-0" aria-hidden="true" />
+                <span className="font-display text-amber-300">{hud.recentLevelUp.heroName}</span>
+                <span className="text-slate-100">reached Lv{hud.recentLevelUp.newLevel}!</span>
+              </span>
+              <Sparkles
+                className="hidden sm:block h-3.5 w-3.5 text-amber-300 animate-level-sparkle shrink-0"
+                style={{ animationDelay: '0.28s' }}
+                aria-hidden="true"
+              />
+            </button>
+          ) : latestPing ? (
+            <div
+              data-testid="tactical-ping-indicator"
+              aria-live="polite"
+              aria-label={`Tactical ping: ${latestPing.label} at tile ${latestPing.col + 1}, ${latestPing.row + 1}, ${Math.max(1, Math.ceil(latestPing.life))} seconds remaining`}
+              className="flex items-center gap-1.5 rounded-md border bg-[#0d1320]/95 px-2.5 py-0.5 text-[11px] font-bold shadow"
+              style={{ borderColor: `${latestPing.color}88` }}
+            >
+              {latestPing.kind === 'danger' ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-red-400 shrink-0" aria-hidden="true" />
+              ) : latestPing.kind === 'defend' ? (
+                <Shield className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <MapPin
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    latestPing.kind === 'build' ? 'text-sky-400' : 'text-amber-300'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              <span style={{ color: latestPing.color }}>{latestPing.label}</span>
+              <span className="font-mono-num text-[10px] font-medium text-slate-300">
+                · {latestPing.col + 1},{latestPing.row + 1} · {Math.max(1, Math.ceil(latestPing.life))}s
+              </span>
+            </div>
+          ) : hud.statusMessage ? (
+            <div className="hidden lg:flex max-w-xl items-center gap-2 rounded border border-amber-400/35 bg-[#0d1320]/95 px-3 py-0.5 text-[11px] font-semibold text-amber-200 shadow-lg whitespace-nowrap truncate">
+              <span className="truncate">{hud.statusMessage}</span>
+              {interWaveCountdownActive && nextWavePreview && (
+                <span className="font-mono-num text-amber-300 shrink-0">
+                  · W{nextWavePreview.wave} in {countdownSecs}s
+                </span>
+              )}
+            </div>
+          ) : (
+            interWaveCountdownActive &&
+            nextWavePreview && (
+              <div
+                data-testid="top-wave-countdown"
+                aria-live="polite"
+                aria-label={`Next Wave ${nextWavePreview.wave} spawns in ${countdownSecs} seconds`}
+                className={`${
+                  hudCollapsed ? 'flex' : 'hidden lg:flex'
+                } items-center gap-1.5 rounded border border-amber-400/35 bg-[#0d1320]/95 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200 shadow`}
+              >
+                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90 shrink-0" aria-hidden="true">
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6"
+                    fill="none"
+                    stroke="rgba(148, 163, 184, 0.25)"
+                    strokeWidth="2"
+                  />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6"
+                    fill="none"
+                    stroke={countdownSecs <= 3 ? '#f59e0b' : '#34d399'}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringCircumference * (1 - countdownRatio)}
+                  />
+                </svg>
+                <span>
+                  Wave {nextWavePreview.wave} in{' '}
+                  <span
+                    className={`font-mono-num font-bold ${
+                      countdownSecs <= 3 ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {countdownSecs}s
+                  </span>
+                </span>
+              </div>
+            )
+          )}
         </div>
       </div>
 
@@ -654,12 +864,28 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     </div>
 
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-num text-[10px] sm:text-[11px] text-slate-300">
+                      <span
+                        className={`font-bold uppercase ${
+                          selectedTowerHero.attackType === 'melee'
+                            ? 'text-rose-300'
+                            : 'text-sky-300'
+                        }`}
+                      >
+                        {selectedTowerHero.attackType}
+                      </span>
+                      {selectedTower.disabledTimer > 0 && (
+                        <span className="font-bold uppercase text-red-400">
+                          SILENCED {selectedTower.disabledTimer.toFixed(1)}s
+                        </span>
+                      )}
                       <span className="font-bold text-emerald-300">DPS {selectedTowerDps}</span>
                       <span>DMG {selectedTowerStats.damage}</span>
                       <span className={glyphActive ? 'text-emerald-300 font-semibold' : ''}>
                         SPD {selectedTowerStats.attackRate}/s
                       </span>
-                      <span>RNG {selectedTowerStats.range}</span>
+                      <span title={`Dota 2 base attack range: ${selectedTowerHero.dotaAttackRange}`}>
+                        RNG {selectedTowerStats.range}
+                      </span>
                       <span className="text-amber-300/90">SLAIN {selectedTower.kills}</span>
                       <span className="hidden xl:inline text-slate-400">
                         TOT {Math.round(selectedTower.totalDamage).toLocaleString()}
@@ -675,14 +901,14 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                           : 'Hero at maximum Level 3'
                       }
                       title={`${selectedTowerHero.abilityHint} — Heroes gain XP from kills and auto-level at 140 / 320 XP`}
-                      className="mt-1 flex items-center gap-2 max-w-md"
+                      className="mt-1 flex items-center gap-2 max-w-xl"
                     >
                       <span className="font-mono-num text-[9px] sm:text-[10px] font-semibold text-amber-200/95 whitespace-nowrap shrink-0">
                         {selectedTowerNextXp > 0
                           ? `XP ${selectedTower.xp}/${selectedTowerNextXp}`
                           : 'MAX LV3'}
                       </span>
-                      <div className="relative h-1.5 flex-1 overflow-hidden rounded-sm bg-slate-800/95">
+                      <div className="relative h-1.5 w-24 sm:w-28 shrink-0 overflow-hidden rounded-sm bg-slate-800/95">
                         <div
                           className={`h-full transition-[width] duration-300 ease-out ${
                             selectedTowerJustLeveled
@@ -694,7 +920,7 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                           style={{ width: `${selectedTowerXpPct}%` }}
                         />
                       </div>
-                      <span className="hidden xl:inline truncate text-[10px] text-slate-400 max-w-[190px]">
+                      <span className="hidden xl:inline truncate text-[10px] text-slate-400 min-w-0 flex-1">
                         {selectedTowerHero.abilityHint}
                       </span>
                     </div>
@@ -731,11 +957,24 @@ export const BattleHud: React.FC<BattleHudProps> = ({
 
                   <button
                     type="button"
+                    data-testid="inspector-dismiss-btn"
+                    disabled={!activeMode.allowSelling}
                     onClick={onSellTower}
-                    title={`Dismiss hero and refund ${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)} gold`}
-                    className="inline-flex min-h-[36px] sm:min-h-[40px] items-center rounded-md border border-red-500/40 bg-red-950/60 px-2.5 text-[11px] sm:text-xs font-semibold text-red-200 transition-colors hover:bg-red-900/70 whitespace-nowrap shrink-0 cursor-pointer"
+                    title={
+                      activeMode.allowSelling
+                        ? `Dismiss hero and refund ${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)} gold`
+                        : `Selling is locked in ${activeMode.name}`
+                    }
+                    className="inline-flex min-h-[36px] sm:min-h-[40px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2.5 text-[11px] sm:text-xs font-semibold text-red-200 transition-colors hover:bg-red-900/70 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
-                    Dismiss +{getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)}g
+                    {!activeMode.allowSelling && (
+                      <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>
+                      {activeMode.allowSelling
+                        ? `Dismiss +${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)}g`
+                        : 'No Sell'}
+                    </span>
                   </button>
 
                   <button
@@ -835,8 +1074,8 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                           style={{ backgroundColor: item.accentColor }}
                           aria-hidden="true"
                         />
-                        <span className="xl:hidden">{SHORT_ITEM_LABELS[item.id]}</span>
-                        <span className="hidden xl:inline">{item.name}</span>
+                        <span className="2xl:hidden">{SHORT_ITEM_LABELS[item.id]}</span>
+                        <span className="hidden 2xl:inline">{item.name}</span>
                         <span className="font-mono-num font-bold text-amber-300">
                           {item.cost}g
                         </span>
@@ -860,6 +1099,15 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                     />
                     <span className="font-display text-xs font-bold text-amber-200 whitespace-nowrap">
                       {selectedBuildHeroDef.name} · {selectedBuildHeroDef.title}
+                    </span>
+                    <span
+                      className={`font-mono-num text-[10px] font-bold uppercase whitespace-nowrap ${
+                        selectedBuildHeroDef.attackType === 'melee'
+                          ? 'text-rose-300'
+                          : 'text-sky-300'
+                      }`}
+                    >
+                      {selectedBuildHeroDef.attackType} ({selectedBuildHeroDef.dotaAttackRange})
                     </span>
                     <span className="text-[11px] text-slate-300 truncate">
                       {selectedBuildHeroDef.role} — {selectedBuildHeroDef.abilityHint}
@@ -889,13 +1137,17 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                       key={hero.id}
                       type="button"
                       onClick={() => onSelectBuildHero(active ? null : hero.id)}
-                      title={`${hero.name} (${hero.title}) — ${hero.abilityHint} · DMG ${hero.damage} · SPD ${hero.attackRate}/s · RNG ${hero.range}`}
-                      aria-label={`Select ${hero.name} (${hero.title}, ${hero.role}), costs ${hero.cost} gold, key ${hero.hotkey}`}
+                      title={
+                        supplyCapped
+                          ? `${activeMode.shortName} Supply Cap reached (${hud.towersCount}/${hud.maxTowers}) — upgrade existing heroes!`
+                          : `${hero.name} (${hero.title}) · ${hero.attackType.toUpperCase()} (${hero.dotaAttackRange}) — ${hero.abilityHint} · DMG ${hero.damage} · SPD ${hero.attackRate}/s · RNG ${hero.range}`
+                      }
+                      aria-label={`Select ${hero.name} (${hero.title}, ${hero.attackType}, ${hero.role}), costs ${hero.cost} gold, key ${hero.hotkey}`}
                       className={`group relative flex min-h-[46px] sm:min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-md border px-1 py-0.5 text-center transition-colors cursor-pointer overflow-hidden sm:flex-row sm:justify-start sm:gap-1.5 sm:px-1.5 sm:py-1 sm:text-left [@media(max-height:520px)]:min-w-[114px] [@media(max-height:520px)]:shrink-0 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:text-left ${
                         active
                           ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50'
                           : 'border-slate-700/80 bg-slate-900/85 hover:border-slate-500 hover:bg-slate-800/85'
-                      } ${!affordable ? 'opacity-60' : ''}`}
+                      } ${!affordable || supplyCapped ? 'opacity-55' : ''}`}
                     >
                       {/* Portrait + Animated Battlefield Sprite Badge */}
                       <div className="relative h-6 w-9 sm:h-8 sm:w-12 shrink-0 overflow-hidden rounded border border-slate-700 bg-slate-950">
@@ -924,8 +1176,15 @@ export const BattleHud: React.FC<BattleHudProps> = ({
                           <span className="lg:hidden">{SHORT_HERO_LABELS[hero.id]}</span>
                           <span className="hidden lg:inline">{hero.name}</span>
                         </div>
-                        <div className="hidden xl:block truncate text-[9px] text-slate-400">
-                          {hero.role}
+                        <div className="hidden xl:flex items-center gap-1 truncate text-[9px] text-slate-400">
+                          <span
+                            className={`font-mono-num font-bold uppercase ${
+                              hero.attackType === 'melee' ? 'text-rose-300/90' : 'text-sky-300/90'
+                            }`}
+                          >
+                            {hero.attackType === 'melee' ? 'ML' : 'RNG'}
+                          </span>
+                          <span className="truncate">· {hero.role}</span>
                         </div>
                         <div className="flex items-center justify-center sm:justify-between gap-1 font-mono-num">
                           <span className="text-[9px] sm:text-[10px] font-bold text-amber-300">
@@ -952,203 +1211,212 @@ export const BattleHud: React.FC<BattleHudProps> = ({
           )}
 
           {/* Right Slot: Dota Ability Bar + Next Wave Enemy Preview + Wave CTA */}
-          <div className="flex items-center justify-between gap-1.5 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-1.5 shadow-xl md:shrink-0 md:self-end">
-            <div className="grid grid-cols-3 sm:flex items-center gap-1 flex-1 sm:flex-initial">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-1.5 shadow-xl md:shrink-0 md:self-end">
+            <div className="grid grid-cols-4 sm:flex items-center gap-1 w-full sm:w-auto">
               {SPELL_LIST.map((spell) => {
                 const cd = hud.spellCooldowns[spell.id];
                 const isTargeting = hud.targetingSpell === spell.id;
+                const spellsLocked = !activeMode.allowSpells;
                 return (
                   <button
                     key={spell.id}
                     type="button"
-                    disabled={cd > 0}
+                    data-testid={`spell-btn-${spell.id}`}
+                    disabled={spellsLocked || cd > 0}
                     onClick={() => onSelectSpell(spell.id)}
-                    title={spell.description}
-                    aria-label={`${spell.name} [${spell.hotkey}]${cd > 0 ? `, cooldown ${cd}s` : ''}`}
-                    className={`relative flex min-h-[44px] sm:min-h-[54px] sm:min-w-[74px] flex-col justify-center overflow-hidden rounded-md border px-2 py-1 text-left transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                    title={
+                      spellsLocked
+                        ? `${spell.name} locked in ${activeMode.name}`
+                        : spell.description
+                    }
+                    aria-label={`${spell.name} [${spell.hotkey}]${spellsLocked ? ', locked in CHIMPS' : cd > 0 ? `, cooldown ${cd}s` : ''}`}
+                    className={`relative flex min-h-[40px] sm:min-h-[54px] sm:min-w-[66px] flex-col justify-center overflow-hidden rounded-md border px-1.5 sm:px-2 py-1 text-left transition-colors cursor-pointer disabled:cursor-not-allowed ${
                       isTargeting
                         ? 'border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50'
                         : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500'
-                    } ${cd > 0 ? 'opacity-55' : ''}`}
+                    } ${spellsLocked || cd > 0 ? 'opacity-45' : ''}`}
                   >
                     <span
                       className="pointer-events-none absolute inset-x-0 top-0 h-0.5"
-                      style={{ backgroundColor: spell.accentColor }}
+                      style={{ backgroundColor: spellsLocked ? '#64748b' : spell.accentColor }}
                       aria-hidden="true"
                     />
                     <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-100 whitespace-nowrap overflow-hidden leading-tight">
-                      <span className="truncate">{SHORT_SPELL_LABELS[spell.id]}</span>
-                      <span className="hidden sm:inline font-mono-num text-[9px] text-slate-400">
+                      <span>{SHORT_SPELL_LABELS[spell.id]}</span>
+                      <span className="font-mono-num text-[9px] text-slate-400">
                         [{spell.hotkey}]
                       </span>
                     </div>
                     <div
                       className={`mt-0.5 font-mono-num text-[10px] leading-tight ${
-                        isTargeting
-                          ? 'text-amber-300 font-semibold'
-                          : cd > 0
-                            ? 'text-slate-400'
-                            : 'text-emerald-300/90'
+                        spellsLocked
+                          ? 'text-red-300/90'
+                          : isTargeting
+                            ? 'text-amber-300 font-semibold'
+                            : cd > 0
+                              ? 'text-slate-400'
+                              : 'text-emerald-300/90'
                       }`}
                     >
-                      {cd > 0 ? `${cd.toFixed(1)}s` : isTargeting ? 'Target' : 'Ready'}
+                      {spellsLocked
+                        ? 'Locked'
+                        : cd > 0
+                          ? `${cd.toFixed(1)}s`
+                          : isTargeting
+                            ? 'Target'
+                            : 'Ready'}
                     </div>
                   </button>
                 );
               })}
             </div>
 
-            {nextWavePreview && (
-              <div className="relative shrink-0">
-                {waveIntelOpen && (
-                  <div
-                    role="region"
-                    aria-label={`Wave ${nextWavePreview.wave} tactical breakdown`}
-                    className="absolute bottom-full right-0 mb-1.5 w-72 rounded-lg border border-amber-400/45 bg-[#0c1018]/96 p-2.5 text-left shadow-2xl"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-100">
-                      <span>
-                        Wave {nextWavePreview.wave} · {nextWavePreview.featuredName}
-                      </span>
-                      <span className="font-mono-num text-[10px] text-amber-300">
-                        {nextWavePreview.totalCreeps} Creeps
-                      </span>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              {nextWavePreview && (
+                <div className="relative flex-1 sm:flex-initial sm:shrink-0">
+                  {waveIntelOpen && (
+                    <div
+                      role="region"
+                      aria-label={`Wave ${nextWavePreview.wave} tactical breakdown`}
+                      className="absolute bottom-full right-0 mb-1.5 w-72 rounded-lg border border-amber-400/45 bg-[#0c1018]/96 p-2.5 text-left shadow-2xl"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-100">
+                        <span>
+                          Wave {nextWavePreview.wave} · {nextWavePreview.featuredName}
+                        </span>
+                        <span className="font-mono-num text-[10px] text-amber-300">
+                          {nextWavePreview.totalCreeps} Creeps
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono-num text-[10px] leading-snug text-slate-300">
+                        {nextWavePreview.compositionText}
+                      </p>
+                      <p className="mt-1.5 border-t border-slate-800 pt-1.5 text-[11px] leading-snug text-emerald-300/95">
+                        {nextWavePreview.counterTip}
+                      </p>
                     </div>
-                    <p className="mt-1 font-mono-num text-[10px] leading-snug text-slate-300">
-                      {nextWavePreview.compositionText}
-                    </p>
-                    <p className="mt-1.5 border-t border-slate-800 pt-1.5 text-[11px] leading-snug text-emerald-300/95">
-                      {nextWavePreview.counterTip}
-                    </p>
-                  </div>
-                )}
+                  )}
 
-                <button
-                  type="button"
-                  data-testid="next-wave-preview"
-                  onClick={() => setWaveIntelOpen((prev) => !prev)}
-                  aria-expanded={waveIntelOpen}
-                  title={`Click for Wave ${nextWavePreview.wave} counter intel: ${nextWavePreview.compositionText}`}
-                  aria-label={`Next Wave ${nextWavePreview.wave} enemy preview: ${nextWavePreview.featuredName}, ${nextWavePreview.traitHint}. ${nextWavePreview.compositionText}${interWaveCountdownActive ? `. Spawns in ${countdownSecs} seconds.` : ''}`}
-                  className={`relative flex h-11 sm:h-[54px] items-center gap-1.5 overflow-hidden rounded-md border px-2 text-left transition-colors cursor-pointer shrink-0 ${
-                    nextIsBoss
-                      ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300'
-                      : interWaveCountdownActive
-                        ? 'border-emerald-400/45 bg-slate-900/95 hover:border-emerald-300'
-                        : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500'
-                  }`}
-                >
-                  <div
-                    className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded border ${
+                  <button
+                    type="button"
+                    data-testid="next-wave-preview"
+                    onClick={() => setWaveIntelOpen((prev) => !prev)}
+                    aria-expanded={waveIntelOpen}
+                    title={`Click for Wave ${nextWavePreview.wave} counter intel: ${nextWavePreview.compositionText}`}
+                    aria-label={`Next Wave ${nextWavePreview.wave} enemy preview: ${nextWavePreview.featuredName}, ${nextWavePreview.traitHint}. ${nextWavePreview.compositionText}${interWaveCountdownActive ? `. Spawns in ${countdownSecs} seconds.` : ''}`}
+                    className={`relative flex h-10 sm:h-[54px] w-full sm:w-auto items-center gap-1.5 overflow-hidden rounded-md border px-2 text-left transition-colors cursor-pointer shrink-0 ${
                       nextIsBoss
-                        ? 'border-amber-400/50 bg-[#1a130b]'
-                        : 'border-slate-700/80 bg-[#0b1018]'
+                        ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300'
+                        : interWaveCountdownActive
+                          ? 'border-emerald-400/45 bg-slate-900/95 hover:border-emerald-300'
+                          : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500'
                     }`}
                   >
-                    <CreepPreviewIcon
-                      type={nextWavePreview.featuredType}
-                      alt={nextWavePreview.featuredName}
-                      className="h-6 w-6"
-                    />
-                  </div>
-                  <div className="hidden sm:block leading-tight">
-                    <div className="flex items-center gap-1.5 font-mono-num text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                      <span>Next W{nextWavePreview.wave}</span>
-                      {interWaveCountdownActive && (
-                        <span
-                          data-testid="wave-countdown-timer"
-                          className={`font-bold ${
-                            countdownSecs <= 3 ? 'text-amber-300' : 'text-emerald-300'
-                          }`}
-                        >
-                          {countdownSecs}s
-                        </span>
-                      )}
-                    </div>
                     <div
-                      className={`text-[11px] font-bold whitespace-nowrap ${
-                        nextIsBoss ? 'text-amber-300' : 'text-slate-200'
+                      className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded border ${
+                        nextIsBoss
+                          ? 'border-amber-400/50 bg-[#1a130b]'
+                          : 'border-slate-700/80 bg-[#0b1018]'
                       }`}
                     >
-                      {nextWavePreview.shortName}
-                    </div>
-                  </div>
-                  {interWaveCountdownActive && (
-                    <div className="flex sm:hidden items-center gap-1 font-mono-num text-[11px] font-bold">
-                      <span className={countdownSecs <= 3 ? 'text-amber-300' : 'text-emerald-300'}>
-                        {countdownSecs}s
-                      </span>
-                    </div>
-                  )}
-                  {interWaveCountdownActive && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-slate-800"
-                    >
-                      <div
-                        className={`h-full transition-[width] duration-100 ${
-                          countdownSecs <= 3 ? 'bg-amber-400' : 'bg-emerald-400'
-                        }`}
-                        style={{ width: `${countdownRatio * 100}%` }}
+                      <CreepPreviewIcon
+                        type={nextWavePreview.featuredType}
+                        alt={nextWavePreview.featuredName}
+                        className="h-6 w-6"
                       />
                     </div>
-                  )}
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={hud.waveActive || (!hud.endlessMode && hud.wave >= hud.totalWaves)}
-              onClick={() => {
-                setWaveIntelOpen(false);
-                onStartWave();
-              }}
-              title={
-                earlySendBonus > 0
-                  ? `Send Wave ${hud.wave + 1} early for +${earlySendBonus}g bonus [Space]`
-                  : 'Launch next Dire wave [Space]'
-              }
-              className="inline-flex h-11 sm:h-[54px] items-center justify-center gap-1.5 rounded-md bg-emerald-500 px-3 sm:px-3.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-            >
-              {interWaveCountdownActive ? (
-                <svg viewBox="0 0 16 16" className="h-4 w-4 -rotate-90 shrink-0" aria-hidden="true">
-                  <circle
-                    cx="8"
-                    cy="8"
-                    r="6"
-                    fill="none"
-                    stroke="rgba(2, 6, 23, 0.28)"
-                    strokeWidth="2.2"
-                  />
-                  <circle
-                    cx="8"
-                    cy="8"
-                    r="6"
-                    fill="none"
-                    stroke="#020617"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringCircumference * (1 - countdownRatio)}
-                  />
-                </svg>
-              ) : (
-                <Play className="h-4 w-4" aria-hidden="true" />
+                    <div className="leading-tight min-w-0">
+                      <div className="flex items-center gap-1.5 font-mono-num text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                        <span>Next W{nextWavePreview.wave}</span>
+                        {interWaveCountdownActive && (
+                          <span
+                            data-testid="wave-countdown-timer"
+                            className={`font-bold ${
+                              countdownSecs <= 3 ? 'text-amber-300' : 'text-emerald-300'
+                            }`}
+                          >
+                            {countdownSecs}s
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-[11px] font-bold whitespace-nowrap truncate ${
+                          nextIsBoss ? 'text-amber-300' : 'text-slate-200'
+                        }`}
+                      >
+                        {nextWavePreview.shortName}
+                      </div>
+                    </div>
+                    {interWaveCountdownActive && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-slate-800"
+                      >
+                        <div
+                          className={`h-full transition-[width] duration-100 ${
+                            countdownSecs <= 3 ? 'bg-amber-400' : 'bg-emerald-400'
+                          }`}
+                          style={{ width: `${countdownRatio * 100}%` }}
+                        />
+                      </div>
+                    )}
+                  </button>
+                </div>
               )}
-              <span>
-                {hud.waveActive
-                  ? `Creeps: ${hud.creepsRemaining}`
-                  : hud.wave === 0
-                    ? 'Start Wave 1'
-                    : interWaveCountdownActive
-                      ? `Send W${hud.wave + 1}${earlySendBonus > 0 ? ` +${earlySendBonus}g` : ''}`
-                      : `Wave ${hud.wave + 1}`}
-              </span>
-            </button>
+
+              <button
+                type="button"
+                disabled={hud.waveActive || (!hud.endlessMode && hud.wave >= hud.totalWaves)}
+                onClick={() => {
+                  setWaveIntelOpen(false);
+                  onStartWave();
+                }}
+                title={
+                  earlySendBonus > 0
+                    ? `Send Wave ${hud.wave + 1} early for +${earlySendBonus}g bonus [Space]`
+                    : 'Launch next Dire wave [Space]'
+                }
+                className="inline-flex h-10 sm:h-[54px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-md bg-emerald-500 px-3 sm:px-3.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {interWaveCountdownActive ? (
+                  <svg viewBox="0 0 16 16" className="h-4 w-4 -rotate-90 shrink-0" aria-hidden="true">
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="6"
+                      fill="none"
+                      stroke="rgba(2, 6, 23, 0.28)"
+                      strokeWidth="2.2"
+                    />
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="6"
+                      fill="none"
+                      stroke="#020617"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringCircumference * (1 - countdownRatio)}
+                    />
+                  </svg>
+                ) : (
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>
+                  {hud.waveActive
+                    ? `Creeps: ${hud.creepsRemaining}`
+                    : hud.wave === 0
+                      ? 'Start Wave 1'
+                      : interWaveCountdownActive
+                        ? `Send W${hud.wave + 1}${earlySendBonus > 0 ? ` +${earlySendBonus}g` : ''}`
+                        : `Wave ${hud.wave + 1}`}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}
     </div>
   );
-};
+});

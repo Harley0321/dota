@@ -14,15 +14,118 @@ export type HeroId =
   | 'phantom_assassin'
   | 'invoker';
 
-export type ItemId = 'crystalys' | 'desolator' | 'maelstrom' | 'agh_shard';
+export type BaseItemId =
+  | 'crystalys'
+  | 'desolator'
+  | 'maelstrom'
+  | 'agh_shard'
+  | 'monkey_king_bar'
+  | 'hand_of_midas'
+  | 'octarine_core'
+  | 'bloodthorn';
 
-export type SpellId = 'laguna' | 'frost_nova' | 'glyph';
+export type MythicItemId =
+  | 'stygian_reaver'
+  | 'mjollnir_scepter'
+  | 'divine_bloodthorn'
+  | 'philosophers_crown';
+
+export type ItemId = BaseItemId | MythicItemId;
+
+export type SpellId = 'laguna' | 'frost_nova' | 'glyph' | 'voodoo_hex';
 
 export type CreepType = 'melee' | 'wolf' | 'siege' | 'acolyte' | 'roshan';
 
 export type TileKind = 'pad' | 'lane' | 'forest' | 'river' | 'spawn' | 'ancient';
 
-export type TargetPriority = 'first' | 'last' | 'strong' | 'close';
+export type StageId = string;
+
+export type StageDifficultyTier = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
+
+export type GameModeId =
+  | 'standard'
+  | 'reverse'
+  | 'apopalypse'
+  | 'chimps'
+  | 'iron'
+  | 'boss_rush';
+
+export interface GameModeDef {
+  id: GameModeId;
+  name: string;
+  shortName: string;
+  inspiredBy: string;
+  badgeColor: string;
+  summary: string;
+  rulesHint: string;
+  startingGold: number;
+  startingAncientHp: number;
+  totalWaves: number;
+  maxTowers: number | null;
+  allowSelling: boolean;
+  allowSpells: boolean;
+  allowMastery: boolean;
+  allowWaveBonusGold: boolean;
+  reverseTrack: boolean;
+  continuousWaves: boolean;
+  bossEveryWave: boolean;
+}
+
+export type MasteryId =
+  | 'combat_training'
+  | 'eagle_eye'
+  | 'treasury_interest'
+  | 'war_chest'
+  | 'arcane_cdr'
+  | 'elemental_combo';
+
+export interface MasteryNodeDef {
+  id: MasteryId;
+  name: string;
+  branch: 'Heroes' | 'Economy' | 'Arcane';
+  maxRank: number;
+  costPerRank: number;
+  summary: string;
+  rankEffectLabel: (rank: number) => string;
+}
+
+export type MasteryRanks = Record<MasteryId, number>;
+
+export type SpeedMultiplier = 1 | 2 | 3;
+
+export interface StageTheme {
+  name: string;
+  laneEven: string;
+  laneOdd: string;
+  laneBorder: string;
+  guideLine: string;
+  forestBg: string;
+  forestOuter: string;
+  forestInner: string;
+  riverBg: string;
+  riverWave: string;
+  padDark: string;
+  padLight: string;
+  padStroke: string;
+}
+
+export interface StageDef {
+  id: StageId;
+  stageNumber: number;
+  name: string;
+  shortName: string;
+  archetype: string;
+  inspiredBy: string;
+  difficultyLabel: StageDifficultyTier;
+  description: string;
+  rawMap: string[];
+  grid: TileKind[][];
+  lanes: GridCoord[][];
+  theme: StageTheme;
+  isCustom?: boolean;
+}
+
+export type TargetPriority = 'first' | 'last' | 'strong' | 'close' | 'shielded' | 'stealth';
 
 export type TacticalPingKind = 'alert' | 'danger' | 'build' | 'defend';
 
@@ -63,12 +166,141 @@ export interface GridCoord {
   row: number;
 }
 
+export type HeroAttackType = 'melee' | 'ranged';
+
+export type TalentBranchChoice = 'a' | 'b';
+
+export interface HeroTalentOption {
+  branch: TalentBranchChoice;
+  name: string;
+  shortEffect: string;
+  bonusDamagePct?: number;
+  bonusAttackSpeedPct?: number;
+  bonusRange?: number;
+  bonusSplashRadius?: number;
+  bonusSlowPct?: number;
+  bonusStunDuration?: number;
+  bonusCritChance?: number;
+  bonusCritMultiplier?: number;
+  bonusArmorPierce?: number;
+  bonusChainTargets?: number;
+  bonusChainDamage?: number;
+  grantTrueSight?: boolean;
+  ultCooldownMult?: number;
+}
+
+export interface HeroTalentTree {
+  lv2: { a: HeroTalentOption; b: HeroTalentOption };
+  lv3: { a: HeroTalentOption; b: HeroTalentOption };
+}
+
+export interface HeroUltimateDef {
+  name: string;
+  cooldown: number;
+  duration: number;
+  shortEffect: string;
+  accentColor: string;
+}
+
+export interface HeroSynergyDef {
+  id: string;
+  name: string;
+  heroes: [HeroId, HeroId];
+  radius: number;
+  shortEffect: string;
+  accentColor: string;
+  bonusDamagePct: number;
+  bonusAttackSpeedPct: number;
+  bonusRange: number;
+  bonusSplashRadius: number;
+  bonusCritChance: number;
+  bonusArmorPierce: number;
+  ultCdrPct: number;
+}
+
+export interface ItemRecipeDef {
+  resultId: MythicItemId;
+  ingredients: [BaseItemId, BaseItemId];
+  combineCost: number;
+}
+
+export type PerkId =
+  | 'precision_aura'
+  | 'venomous_blades'
+  | 'greed_bank'
+  | 'arcane_surge'
+  | 'siege_breaker'
+  | 'true_sight_beacon'
+  | 'crit_mastery'
+  | 'ancient_ward'
+  | 'lightning_rod'
+  | 'frostbite_aura'
+  | 'tactical_haste'
+  | 'midas_touch';
+
+export interface PerkDef {
+  id: PerkId;
+  name: string;
+  category: 'Offense' | 'Arcane' | 'Economy' | 'Defense';
+  summary: string;
+  accentColor: string;
+}
+
+export type RuneType = 'bounty' | 'double_damage' | 'haste' | 'arcane' | 'regen';
+
+export interface MapRune {
+  id: number;
+  type: RuneType;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
+export type RoshanDropType = 'aegis' | 'cheese' | 'refresher_shard';
+
+export interface RoshanDrop {
+  id: number;
+  type: RoshanDropType;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface RadiantGuardian {
+  id: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  attackCooldown: number;
+  life: number;
+  maxLife: number;
+  blockingCreepId: number | null;
+}
+
+export interface NeutralCampSpot {
+  col: number;
+  row: number;
+  cooldown: number;
+  active: boolean;
+}
+
 export interface HeroDef {
   id: HeroId;
   name: string;
   title: string;
   role: string;
   hotkey: string;
+  attackType: HeroAttackType;
+  dotaAttackRange: number; // Canonical Dota 2 attack range (150 melee, 385-950 ranged)
+  projectileSpeed?: number; // Tiles/sec for ranged projectiles
   cost: number;
   damage: number;
   range: number; // in grid tiles
@@ -82,6 +314,8 @@ export interface HeroDef {
   critMultiplier?: number;
   chainTargets?: number;
   chainDamage?: number;
+  trueSight?: boolean; // Never evaded by Shadow Blur / Stealth
+  shieldMultiplier?: number; // Bonus damage multiplier vs creep shields/barriers
   accentColor: string;
   projectileColor: string;
   portraitSrc: string;
@@ -102,6 +336,11 @@ export interface ItemDef {
   armorShred: number;
   chainTargets: number;
   chainDamage: number;
+  armorPierce?: number;
+  trueStrike?: boolean;
+  killGoldBonus?: number;
+  ultCdrPct?: number;
+  isMythic?: boolean;
 }
 
 export interface SpellDef {
@@ -124,14 +363,23 @@ export interface Tower {
   level: 1 | 2 | 3;
   xp: number;
   levelUpTimer: number;
+  talentLv2: TalentBranchChoice | null;
+  talentLv3: TalentBranchChoice | null;
   items: ItemId[];
   cooldown: number;
+  ultCooldown: number;
+  ultMaxCooldown: number;
+  ultActiveTimer: number;
+  ultAutoCast: boolean;
+  disabledTimer: number; // Silenced/stunned by boss skills
   angle: number;
   recoil: number; // 0..1 animation decay
   targetPriority: TargetPriority;
   activeTargetId?: number | null;
   kills: number;
   totalDamage: number;
+  goldInvested: number;
+  activeSynergies: string[];
 }
 
 export interface Creep {
@@ -140,11 +388,15 @@ export interface Creep {
   name: string;
   x: number; // in tile space (col + 0.5)
   y: number; // in tile space (row + 0.5)
+  routeIdx: number;
   waypointIdx: number;
   hp: number;
   displayHp?: number;
   maxHp: number;
+  shieldHp: number;
+  maxShieldHp: number;
   armor: number;
+  bonusArmor: number;
   armorShred: number;
   speed: number; // tiles per second
   bounty: number;
@@ -153,10 +405,23 @@ export interface Creep {
   slowTimer: number;
   slowFactor: number;
   stunTimer: number;
+  hexTimer: number;
+  poisonTimer?: number;
+  poisonDps?: number;
   hitFlashTimer: number;
+  timeSinceHit: number;
   abilityTimer: number;
   sprintTimer: number;
+  frenzyTimer: number;
+  frenzyTriggered: boolean;
+  phaseTimer: number;
+  blinkTriggered: boolean;
+  evadeCooldown: number;
+  fortifyTimer: number;
   slamTelegraphTimer: number;
+  isSummoned?: boolean;
+  isNeutral?: boolean;
+  isEnraged?: boolean;
   dead: boolean;
   koTimer: number; // 0..0.35s KO dissolve
   reachedEnd: boolean;
@@ -183,6 +448,9 @@ export interface Projectile {
   armorShred: number;
   chainTargets: number;
   chainDamage: number;
+  trueSight?: boolean;
+  shieldMultiplier?: number;
+  poisonDps?: number;
   color: string;
   sourceTowerId: number;
 }
@@ -205,6 +473,20 @@ export interface ShockwaveRing {
   maxLife: number;
 }
 
+export interface MeleeSlash {
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  angle: number;
+  radius: number;
+  heroId: HeroId;
+  color: string;
+  isCrit: boolean;
+  life: number;
+  maxLife: number;
+}
+
 export type FloatingTextKind =
   | 'damage'
   | 'crit'
@@ -213,7 +495,8 @@ export type FloatingTextKind =
   | 'splash'
   | 'lightning'
   | 'spell'
-  | 'gold';
+  | 'gold'
+  | 'status';
 
 export interface FloatingText {
   x: number;
@@ -263,6 +546,9 @@ export interface ComputedTowerStats {
   armorShred: number;
   chainTargets: number;
   chainDamage: number;
+  trueSight: boolean;
+  ultCooldownMult: number;
+  killGoldBonus: number;
 }
 
 export interface WaveGoldEntry {
@@ -272,8 +558,43 @@ export interface WaveGoldEntry {
   totalGold: number;
 }
 
+export interface HudMvpHero {
+  heroId: HeroId;
+  heroName: string;
+  level: 1 | 2 | 3;
+  kills: number;
+  totalDamage: number;
+}
+
+export interface TowerAnalyticsEntry {
+  towerId: number;
+  heroId: HeroId;
+  heroName: string;
+  level: 1 | 2 | 3;
+  kills: number;
+  totalDamage: number;
+  dps: number;
+  goldInvested: number;
+  damagePerGold: number;
+  damageSharePct: number;
+  items: ItemId[];
+  activeSynergies: string[];
+}
+
+export interface SavedRunSummary {
+  stageId: StageId;
+  gameMode: GameModeId;
+  difficulty: DifficultyLevel;
+  wave: number;
+  totalWaves: number;
+  ancientHp: number;
+  gold: number;
+  savedAt: number;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
+  gameMode: GameModeId;
   gold: number;
   ancientHp: number;
   maxAncientHp: number;
@@ -281,6 +602,7 @@ export interface HudSnapshot {
   totalWaves: number;
   endlessMode: boolean;
   waveActive: boolean;
+  autoWave: boolean;
   nextWaveTimer: number;
   nextWaveDuration: number;
   creepsRemaining: number;
@@ -288,23 +610,60 @@ export interface HudSnapshot {
     name: string;
     hp: number;
     maxHp: number;
+    shieldHp: number;
+    maxShieldHp: number;
     armor: number;
     armorShred: number;
   } | null;
   kills: number;
   score: number;
   bestScore: number;
-  speedMultiplier: 1 | 2;
+  speedMultiplier: SpeedMultiplier;
   difficulty: DifficultyLevel;
+  stageId: StageId;
+  completedStages: Partial<Record<StageId, number>>;
+  stageStars: Partial<Record<StageId, number>>;
+  clearedModesByStage: Partial<Record<StageId, GameModeId[]>>;
+  favoriteStages: StageId[];
+  masteryShards: number;
+  masteryRanks: MasteryRanks;
+  masteryActive: boolean;
   muted: boolean;
   showDamageNumbers: boolean;
+  reducedMotion: boolean;
+  colorblindMode: boolean;
   audioSettings: AudioSettings;
   selectedBuildHero: HeroId | null;
   selectedTower: Tower | null;
   targetingSpell: SpellId | null;
+  relocatingTowerId: number | null;
+  choppingTreeMode: boolean;
+  summoningVanguardMode: boolean;
+  transferringItemSlot: { towerId: number; slotIdx: number } | null;
   spellCooldowns: Record<SpellId, number>;
+  vanguardCooldown: number;
   glyphActiveTimer: number;
+  isNightTime: boolean;
+  enrageNextWave: boolean;
+  sandboxMode: boolean;
+  aegisCharges: number;
+  activeRuneBuffs: {
+    doubleDamage: number;
+    haste: number;
+    arcane: number;
+  };
+  activePerks: PerkId[];
+  pendingPerkChoices: PerkId[] | null;
+  activeRunesCount: number;
+  roshanDropsCount: number;
+  guardiansCount: number;
+  neutralCampsReady: number;
+  choppedTreesCount: number;
   towersCount: number;
+  maxTowers: number | null;
+  towerAnalytics: TowerAnalyticsEntry[];
+  mvpHero: HudMvpHero | null;
+  earnedStars: number;
   elapsedSeconds: number;
   statusMessage: string | null;
   recentLevelUp: HeroLevelUpNotice | null;
@@ -312,6 +671,7 @@ export interface HudSnapshot {
   goldByWave: WaveGoldEntry[];
   careerProgress: CareerProgress;
   unlockedAchievements: UnlockedAchievementMap;
+  savedRunSummary: SavedRunSummary | null;
 }
 
 export interface HeroLevelUpNotice {

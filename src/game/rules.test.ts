@@ -2,27 +2,44 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HERO_BY_ID, HERO_LIST, INTER_WAVE_COUNTDOWN_SECONDS, MAP_GRID } from './data';
+import {
+  GAME_MODE_LIST,
+  getNextStageId,
+  HERO_BY_ID,
+  HERO_LIST,
+  INITIAL_MASTERY_SHARDS,
+  INTER_WAVE_COUNTDOWN_SECONDS,
+  MAP_GRID,
+  MASTERY_NODE_LIST,
+  resolveStageId,
+  STAGE_BY_ID,
+  STAGE_LIST,
+  STAGES_BY_TIER,
+} from './data';
 import {
   ACHIEVEMENT_BY_ID,
   createInitialCareerProgress,
   evaluateAchievements,
   formatAchievementProgress,
 } from './achievements';
-import { buildLevelUpNotes, gameAudio } from './audio';
+import { buildLevelUpNotes, buildVictoryFanfareNotes, gameAudio } from './audio';
 import { GameEngine, TACTICAL_PING_DURATION_SECONDS } from './engine';
 import { resolveMusicTrack } from './music';
 import {
   applyHeroXpGain,
   calculateDamageAfterArmor,
   calculateHeroDps,
+  calculateInterestGold,
   calculateTowerStats,
   canAfford,
   checkOutcome,
   computeBoardViewport,
+  computeEarnedStars,
+  computeMasteryBonuses,
   createCreepInstance,
   createInitialGoldByWave,
   createWavePlan,
+  getEffectiveStageLanes,
   getNextWavePreview,
   getSellValue,
   getUpgradeCost,
@@ -32,6 +49,7 @@ import {
   scaleCreepBounty,
   scaleWaveClearBonus,
   selectTowerTarget,
+  validateStageDefinition,
 } from './rules';
 
 test('isTileBuildable respects pad tiles and occupied towers', () => {
@@ -343,7 +361,9 @@ test('floating damage text overlays reflect tower hits, armor effectiveness, and
     engine.step(0.05);
   }
 
-  const hitOverlays = engine.floatingTexts.filter((ft) => ft.kind !== 'gold');
+  const hitOverlays = engine.floatingTexts.filter(
+    (ft) => ft.kind !== 'gold' && ft.kind !== 'status',
+  );
   assert.ok(hitOverlays.length >= 1, 'Expected floating damage overlay after tower hit');
   assert.equal(hitOverlays[0].kind, 'resisted');
   assert.equal(hitOverlays[0].subText, 'ARMOR');
@@ -381,7 +401,7 @@ test('floating damage text overlays reflect tower hits, armor effectiveness, and
   }
   assert.ok(wolf.hp < hpBefore, 'Tower still deals damage when damage numbers are toggled off');
   assert.equal(
-    engine.floatingTexts.filter((ft) => ft.kind !== 'gold').length,
+    engine.floatingTexts.filter((ft) => ft.kind !== 'gold' && ft.kind !== 'status').length,
     0,
   );
 });
@@ -698,6 +718,733 @@ test('hero level-up plays a distinct ascending harmonic sound effect for Lv2 and
     levelUpSpy.mock.restore();
   }
 });
+
+test('all 100 stages (25 per difficulty tier) have unique maps and pass validateStageDefinition', () => {
+  assert.equal(STAGE_LIST.length, 100);
+  const seenIds = new Set<string>();
+  const seenMaps = new Set<string>();
+  const tierCounts = {
+    Beginner: 0,
+    Intermediate: 0,
+    Advanced: 0,
+    Expert: 0,
+  };
+
+  STAGE_LIST.forEach((stage, idx) => {
+    assert.equal(stage.stageNumber, idx + 1);
+    assert.equal(seenIds.has(stage.id), false, `Duplicate stage id: ${stage.id}`);
+    seenIds.add(stage.id);
+
+    const mapSig = stage.rawMap.join('\n');
+    assert.equal(seenMaps.has(mapSig), false, `Duplicate map layout at stage ${stage.stageNumber}`);
+    seenMaps.add(mapSig);
+
+    tierCounts[stage.difficultyLabel] += 1;
+
+    const validation = validateStageDefinition(stage);
+    assert.equal(validation.ok, true, `Stage ${stage.id} errors: ${validation.errors.join('; ')}`);
+    assert.equal(validation.errors.length, 0);
+
+    let padCount = 0;
+    for (const row of stage.grid) {
+      for (const tile of row) {
+        if (tile === 'pad') padCount += 1;
+      }
+    }
+    assert.ok(padCount >= 30, `Stage ${stage.id} has only ${padCount} pads`);
+  });
+
+  assert.deepEqual(tierCounts, {
+    Beginner: 25,
+    Intermediate: 25,
+    Advanced: 25,
+    Expert: 25,
+  });
+
+  assert.equal(STAGE_BY_ID.radiant_highground.stageNumber, 1);
+  assert.equal(STAGE_BY_ID.emerald_loop.stageNumber, 26);
+  assert.equal(STAGE_BY_ID.serpents_switchback.stageNumber, 51);
+  assert.equal(STAGE_BY_ID.muddy_puddles_twin.stageNumber, 76);
+  assert.equal(STAGE_BY_ID.muddy_puddles_twin.lanes.length, 2);
+  assert.equal(STAGE_BY_ID.stage_100.lanes.length, 3);
+
+  assert.equal(getNextStageId('radiant_highground'), 'stage_2');
+  assert.equal(getNextStageId('stage_25'), 'emerald_loop');
+  assert.equal(getNextStageId('stage_50'), 'serpents_switchback');
+  assert.equal(getNextStageId('stage_75'), 'muddy_puddles_twin');
+  assert.equal(getNextStageId('stage_100'), null);
+
+  assert.equal(resolveStageId('1'), 'radiant_highground');
+  assert.equal(resolveStageId('26'), 'emerald_loop');
+  assert.equal(resolveStageId('51'), 'serpents_switchback');
+  assert.equal(resolveStageId('76'), 'muddy_puddles_twin');
+  assert.equal(resolveStageId('100'), 'stage_100');
+  assert.equal(resolveStageId('stage_42'), 'stage_42');
+});
+
+test('GameEngine switches stages, enforces stage-specific pads, and rotates dual & triple spawn gates', () => {
+  const engine = new GameEngine();
+  engine.setStage('emerald_loop', true);
+  assert.equal(engine.stageId, 'emerald_loop');
+  assert.equal(engine.phase, 'playing');
+
+  // (4,4) is a pad in Stage 26 (emerald_loop center island),
+  // whereas (6,7) is lane in Stage 26.
+  assert.equal(engine.tryDeployHero('storm_knight', 6, 7), false);
+  assert.equal(engine.tryDeployHero('storm_knight', 4, 4), true);
+
+  // Switch to Stage 76 Twin Puddles Split (two Dire spawn gates at (0,1) and (0,7))
+  engine.setStage('muddy_puddles_twin', true);
+  assert.equal(engine.stageId, 'muddy_puddles_twin');
+  assert.equal(engine.towers.length, 0);
+
+  engine.startNextWave();
+  assert.equal(engine.waveActive, true);
+  assert.equal(engine.wave, 1);
+
+  for (let i = 0; i < 60; i++) {
+    engine.step(0.05);
+  }
+  assert.ok(engine.creeps.length >= 4, `Expected >=4 spawned creeps, got ${engine.creeps.length}`);
+  const routeIndices = new Set(engine.creeps.map((c) => c.routeIdx));
+  assert.deepEqual([...routeIndices].sort((a, b) => a - b), [0, 1]);
+
+  // Switch to Stage 100 Triple-Gate Siege (three Dire spawn gates at rows 1, 4, 7)
+  engine.setStage('stage_100', true);
+  assert.equal(engine.stageId, 'stage_100');
+  engine.startNextWave();
+  for (let i = 0; i < 75; i++) {
+    engine.step(0.05);
+  }
+  const tripleRoutes = new Set(engine.creeps.map((c) => c.routeIdx));
+  assert.deepEqual([...tripleRoutes].sort((a, b) => a - b), [0, 1, 2]);
+});
+
+test('system optimizations: stage tier index, memoized tower stats, O(1) engine lookups, and fast wave simulation', () => {
+  // 1. Precomputed tier buckets preserve exact 25/25/25/25 counts
+  assert.equal(STAGES_BY_TIER.Beginner.length, 25);
+  assert.equal(STAGES_BY_TIER.Intermediate.length, 25);
+  assert.equal(STAGES_BY_TIER.Advanced.length, 25);
+  assert.equal(STAGES_BY_TIER.Expert.length, 25);
+
+  // 2. calculateTowerStats returns a frozen memoized reference on repeated calls
+  const s1 = calculateTowerStats(HERO_BY_ID.storm_knight, 2, ['crystalys', 'desolator'], false);
+  const s2 = calculateTowerStats(HERO_BY_ID.storm_knight, 2, ['crystalys', 'desolator'], false);
+  assert.strictEqual(s1, s2);
+  assert.equal(Object.isFrozen(s1), true);
+
+  // 3. Engine O(1) tower/creep lookup, cursor spawn queue, and incremental gold tracking
+  const engine = new GameEngine();
+  engine.setStage('stage_100', true);
+  engine.gold = 2000;
+  const stage = engine.getStage();
+  assert.equal(stage.id, 'stage_100');
+
+  const padCoords: Array<{ col: number; row: number }> = [];
+  for (let row = 0; row < stage.grid.length; row++) {
+    for (let col = 0; col < stage.grid[row].length; col++) {
+      if (stage.grid[row][col] === 'pad') {
+        padCoords.push({ col, row });
+      }
+    }
+  }
+  assert.ok(padCoords.length >= 4);
+
+  assert.equal(engine.tryDeployHero('storm_knight', padCoords[0].col, padCoords[0].row), true);
+  const deployed = engine.towers[0];
+  assert.strictEqual(engine.getTowerById(deployed.id), deployed);
+
+  // Deploy additional towers for multi-route wave coverage
+  const heroPool = ['flame_weaver', 'frost_ranger', 'zeus'] as const;
+  for (let i = 1; i < Math.min(4, padCoords.length); i++) {
+    engine.tryDeployHero(heroPool[(i - 1) % heroPool.length], padCoords[i].col, padCoords[i].row);
+  }
+
+  engine.startNextWave();
+  assert.ok(engine.getPendingSpawnCount() > 0);
+
+  const startMs = performance.now();
+  for (let i = 0; i < 600 && engine.wave === 1 && engine.waveActive; i++) {
+    engine.step(0.05);
+  }
+  const elapsedMs = performance.now() - startMs;
+
+  assert.ok(elapsedMs < 500, `Expected Stage 100 wave 1 simulation <500ms, got ${elapsedMs.toFixed(1)}ms`);
+  assert.equal(engine.getPendingSpawnCount(), 0);
+  assert.ok(engine.kills > 0, `Expected kills > 0, got ${engine.kills}`);
+  assert.ok(engine.totalEarnedGold > 0, `Expected totalEarnedGold > 0, got ${engine.totalEarnedGold}`);
+
+  // Selling clears towerById lookup
+  engine.selectedTowerId = deployed.id;
+  assert.equal(engine.sellSelectedTower(), true);
+  assert.equal(engine.getTowerById(deployed.id), null);
+});
+
+test('Dota 2 melee vs ranged accuracy: hero ranges, instant melee slashes, and ranged projectiles', () => {
+  const meleeIds = ['storm_knight', 'earthwarden', 'juggernaut', 'phantom_assassin'] as const;
+  const rangedIds = [
+    'flame_weaver',
+    'frost_ranger',
+    'crystal_maiden',
+    'sniper',
+    'zeus',
+    'invoker',
+  ] as const;
+
+  for (const id of meleeIds) {
+    const hero = HERO_BY_ID[id];
+    assert.equal(hero.attackType, 'melee', `${hero.name} must be melee`);
+    assert.equal(hero.dotaAttackRange, 150, `${hero.name} canonical Dota 2 range is 150`);
+    assert.ok(hero.range < 1.8, `${hero.name} tile range (${hero.range}) should be close-quarters`);
+  }
+
+  for (const id of rangedIds) {
+    const hero = HERO_BY_ID[id];
+    assert.equal(hero.attackType, 'ranged', `${hero.name} must be ranged`);
+    assert.ok(hero.dotaAttackRange >= 385, `${hero.name} Dota 2 range >= 385`);
+    assert.ok((hero.projectileSpeed ?? 0) > 0, `${hero.name} must define projectileSpeed`);
+    assert.ok(hero.range > 2.5, `${hero.name} tile range (${hero.range}) must exceed melee`);
+  }
+
+  // Canonical Dota 2 relative range order: Sniper (950) > Drow/Lina/CM/Invoker > Zeus (385) > Melee (150)
+  assert.equal(HERO_BY_ID.sniper.dotaAttackRange, 950);
+  assert.equal(HERO_BY_ID.zeus.dotaAttackRange, 385);
+  assert.ok(HERO_BY_ID.sniper.range > HERO_BY_ID.frost_ranger.range);
+  assert.ok(HERO_BY_ID.flame_weaver.range > HERO_BY_ID.zeus.range);
+  assert.ok(HERO_BY_ID.zeus.range > HERO_BY_ID.storm_knight.range);
+
+  // 1. Melee hero (Phantom Assassin) executes instant melee strike with slash VFX and 0 projectiles
+  const meleeEngine = new GameEngine();
+  meleeEngine.resetMatch(true);
+  meleeEngine.gold = 500;
+  assert.equal(meleeEngine.tryDeployHero('phantom_assassin', 2, 1), true);
+  const nearCreep = createCreepInstance(1, 'melee', 1, 2.5, 2.5, 'normal');
+  const farCreep = createCreepInstance(2, 'melee', 1, 5.5, 2.5, 'normal');
+  meleeEngine.creeps.push(nearCreep, farCreep);
+
+  meleeEngine.step(0.05);
+  assert.equal(meleeEngine.projectiles.length, 0, 'Melee hero must not spawn flying projectiles');
+  assert.equal(meleeEngine.meleeSlashes.length, 1, 'Melee hero must create instant MeleeSlash VFX');
+  assert.ok(nearCreep.hp < nearCreep.maxHp, 'Melee hit damages target on the attack tick');
+  assert.equal(farCreep.hp, farCreep.maxHp, 'Far creep outside 150 melee reach stays untouched');
+
+  // 2. Sven Great Cleave cleaves nearby lane creeps instantly without projectiles
+  const cleaveEngine = new GameEngine();
+  cleaveEngine.resetMatch(true);
+  assert.equal(cleaveEngine.tryDeployHero('storm_knight', 2, 1), true);
+  const frontCreep = createCreepInstance(10, 'melee', 1, 2.5, 2.5, 'normal');
+  const cleaveBuddy = createCreepInstance(11, 'melee', 1, 3.1, 2.5, 'normal');
+  cleaveEngine.creeps.push(frontCreep, cleaveBuddy);
+  cleaveEngine.step(0.05);
+  assert.equal(cleaveEngine.projectiles.length, 0);
+  assert.equal(cleaveEngine.meleeSlashes.length, 1);
+  assert.ok(frontCreep.hp < frontCreep.maxHp);
+  assert.ok(cleaveBuddy.hp < cleaveBuddy.maxHp, 'Sven Great Cleave should cleave adjacent creep');
+
+  // 3. Ranged hero (Drow Ranger) spawns a flying Frost Arrow projectile across long distance
+  const rangedEngine = new GameEngine();
+  rangedEngine.resetMatch(true);
+  assert.equal(rangedEngine.tryDeployHero('frost_ranger', 2, 1), true);
+  const distantCreep = createCreepInstance(20, 'melee', 1, 5.2, 2.5, 'normal');
+  rangedEngine.creeps.push(distantCreep);
+  rangedEngine.step(0.05);
+  assert.equal(rangedEngine.meleeSlashes.length, 0, 'Ranged hero must not emit melee slash');
+  assert.equal(rangedEngine.projectiles.length, 1, 'Ranged hero must launch a projectile');
+  assert.equal(distantCreep.hp, distantCreep.maxHp, 'Ranged projectile has flight travel time');
+});
+
+test('TD player abilities: True Sight, Shieldbreaker, and Voodoo Hex [F] counterplay', () => {
+  // True Sight & Shieldbreaker assignments
+  assert.equal(HERO_BY_ID.sniper.trueSight, true);
+  assert.equal(HERO_BY_ID.zeus.trueSight, true);
+  assert.equal(HERO_BY_ID.crystal_maiden.trueSight, true);
+  assert.equal(HERO_BY_ID.frost_ranger.trueSight, undefined);
+
+  assert.equal(HERO_BY_ID.storm_knight.shieldMultiplier, 1.45);
+  assert.equal(HERO_BY_ID.flame_weaver.shieldMultiplier, 1.45);
+  assert.equal(HERO_BY_ID.earthwarden.shieldMultiplier, 1.45);
+  assert.equal(HERO_BY_ID.zeus.shieldMultiplier, 1.45);
+  assert.equal(HERO_BY_ID.invoker.shieldMultiplier, 1.45);
+
+  // Voodoo Hex strips shield, bonusArmor, fortify, phase, frenzy, and amplifies incoming damage by 1.3x
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  const target = createCreepInstance(501, 'siege', 1, 4.5, 2.5, 'normal');
+  target.shieldHp = 120;
+  target.maxShieldHp = 120;
+  target.bonusArmor = 5;
+  target.fortifyTimer = 2.0;
+  target.phaseTimer = 1.0;
+  target.frenzyTimer = 2.0;
+  engine.creeps.push(target);
+
+  const hpBeforeHex = target.hp;
+  engine.beginSpellTargeting('voodoo_hex');
+  assert.equal(engine.targetingSpell, 'voodoo_hex');
+  engine.castTargetedSpellAt(4.5, 2.5);
+  assert.equal(engine.targetingSpell, null);
+  assert.ok(engine.spellCooldowns.voodoo_hex > 15);
+  assert.equal(target.shieldHp, 0);
+  assert.equal(target.bonusArmor, 0);
+  assert.equal(target.fortifyTimer, 0);
+  assert.equal(target.phaseTimer, 0);
+  assert.equal(target.frenzyTimer, 0);
+  assert.ok(target.hexTimer >= 3.0);
+  assert.ok(target.slowTimer >= 3.0);
+  // 45 base spell damage * 1.3 hex amplification = 59
+  assert.equal(hpBeforeHex - target.hp, 59);
+  assert.ok(
+    engine.floatingTexts.some((ft) => ft.text === 'HEXED!'),
+    'Voodoo Hex should display HEXED! status text',
+  );
+});
+
+test('Dire Creep skills: Ghoul Regrow/Frenzy, Stalker Shadow Blur/Blink, Catapult Iron Bastion', () => {
+  // 1. Dire Ghoul: Unholy Regrow after 1.35s unharmed + Frenzy <= 50% HP
+  const ghoulEngine = new GameEngine();
+  ghoulEngine.resetMatch(true);
+  const ghoul = createCreepInstance(601, 'melee', 1, 1.5, 2.5, 'normal');
+  ghoul.hp = Math.round(ghoul.maxHp * 0.65);
+  ghoul.timeSinceHit = 1.4;
+  ghoulEngine.creeps.push(ghoul);
+  const hpBeforeRegrow = ghoul.hp;
+  ghoulEngine.step(0.4);
+  assert.ok(ghoul.hp > hpBeforeRegrow, 'Ghoul should regenerate HP after 1.35s out of combat');
+
+  // Hit Ghoul below 50% HP using Lina (no towers need crits)
+  ghoulEngine.tryDeployHero('flame_weaver', 2, 1);
+  ghoul.hp = Math.round(ghoul.maxHp * 0.52);
+  ghoul.x = 2.5;
+  ghoul.y = 2.5;
+  for (let i = 0; i < 20 && !ghoul.frenzyTriggered; i++) {
+    ghoulEngine.step(0.05);
+  }
+  assert.equal(ghoul.frenzyTriggered, true, 'Ghoul should trigger Frenzy when battered <= 50% HP');
+  assert.ok(ghoul.frenzyTimer > 0);
+  assert.ok(ghoul.bonusArmor >= 2);
+
+  // 2. Night Stalker: Shadow Blur evades Drow (non-True-Sight), while Sniper (True Sight) hits reliably
+  const blurEngine = new GameEngine();
+  blurEngine.resetMatch(true);
+  assert.equal(blurEngine.tryDeployHero('frost_ranger', 2, 1), true);
+  const stalkerEvade = createCreepInstance(602, 'wolf', 2, 2.5, 2.5, 'normal');
+  stalkerEvade.evadeCooldown = 0;
+  blurEngine.creeps.push(stalkerEvade);
+  const stalkerStartHp = stalkerEvade.hp;
+  // Step until Drow arrow impacts
+  for (let i = 0; i < 10; i++) {
+    blurEngine.step(0.05);
+  }
+  assert.equal(stalkerEvade.hp, stalkerStartHp, 'Drow non-crit arrow should be evaded by Shadow Blur');
+  assert.ok(
+    blurEngine.floatingTexts.some((ft) => ft.text === 'EVADE!'),
+    'Shadow Blur should emit EVADE! status popup',
+  );
+
+  // Test Sniper True Sight bypasses ready Shadow Blur
+  const trueSightEngine = new GameEngine();
+  trueSightEngine.resetMatch(true);
+  assert.equal(trueSightEngine.tryDeployHero('sniper', 2, 1), true);
+  const stalkerSniper = createCreepInstance(603, 'wolf', 2, 2.5, 2.5, 'normal');
+  stalkerSniper.evadeCooldown = 0;
+  trueSightEngine.creeps.push(stalkerSniper);
+  for (let i = 0; i < 10; i++) {
+    trueSightEngine.step(0.05);
+  }
+  assert.ok(stalkerSniper.hp < stalkerSniper.maxHp, 'Sniper True Sight must pierce Shadow Blur');
+
+  // Test Phase Blink trigger cleanly without Sniper stun luck using Zeus (also True Sight, 0 stun)
+  const blinkEngine = new GameEngine();
+  blinkEngine.resetMatch(true);
+  assert.equal(blinkEngine.tryDeployHero('zeus', 2, 1), true);
+  const stalkerBlink = createCreepInstance(605, 'wolf', 2, 2.5, 2.5, 'normal');
+  stalkerBlink.evadeCooldown = 0;
+  stalkerBlink.hp = Math.round(stalkerBlink.maxHp * 0.65);
+  blinkEngine.creeps.push(stalkerBlink);
+  const xBefore = stalkerBlink.x;
+  for (let i = 0; i < 12; i++) {
+    blinkEngine.step(0.05);
+  }
+  assert.equal(stalkerBlink.blinkTriggered, true, 'Stalker below 55% HP triggers Phase Blink');
+  assert.ok(stalkerBlink.x > xBefore + 0.5, 'Phase Blink teleports Stalker forward along lane');
+
+  // 3. Dire Catapult: Iron Bastion raises bonusArmor & CC-immune shield + Shieldbreaker shatters faster
+  const siegeEngine = new GameEngine();
+  siegeEngine.resetMatch(true);
+  const siege = createCreepInstance(604, 'siege', 1, 2.5, 2.5, 'normal');
+  siege.abilityTimer = 0.05;
+  siegeEngine.creeps.push(siege);
+  siegeEngine.step(0.1);
+  assert.ok(siege.fortifyTimer > 0, 'Catapult should activate Iron Bastion');
+  assert.equal(siege.bonusArmor, 5);
+  assert.ok(siege.shieldHp > 0);
+
+  // Drow Frost Arrow should not slow shielded Catapult
+  assert.equal(siegeEngine.tryDeployHero('frost_ranger', 2, 1), true);
+  for (let i = 0; i < 10; i++) {
+    siegeEngine.step(0.05);
+  }
+  assert.equal(siege.slowTimer, 0, 'Shielded Catapult resists slows while barrier holds');
+});
+
+test('Dire Creep skills: Acolyte Bone Ward & Raise Dead, Roshan Aegis & Tower Silence', () => {
+  // 1. Necro Acolyte casts Soul Mend + Bone Ward shield on injured ally
+  const acoEngine = new GameEngine();
+  acoEngine.resetMatch(true);
+  const aco = createCreepInstance(701, 'acolyte', 1, 2.5, 2.5, 'normal');
+  aco.abilityTimer = 0.05;
+  const injuredBuddy = createCreepInstance(702, 'melee', 1, 2.9, 2.5, 'normal');
+  injuredBuddy.hp = Math.round(injuredBuddy.maxHp * 0.4);
+  acoEngine.creeps.push(aco, injuredBuddy);
+  const buddyHpBefore = injuredBuddy.hp;
+  acoEngine.step(0.1);
+  assert.ok(injuredBuddy.hp > buddyHpBefore, 'Acolyte Soul Mend heals nearby ally');
+  assert.ok(injuredBuddy.shieldHp > 0, 'Acolyte grants Bone Ward shield to weakest ally');
+
+  // Standard non-crit tower kill raises 1 Risen Ghoul
+  const raiseEngine = new GameEngine();
+  raiseEngine.resetMatch(true);
+  assert.equal(raiseEngine.tryDeployHero('frost_ranger', 2, 1), true);
+  const weakAco = createCreepInstance(703, 'acolyte', 1, 2.5, 2.5, 'normal');
+  weakAco.hp = 10;
+  raiseEngine.creeps.push(weakAco);
+  for (let i = 0; i < 12; i++) {
+    raiseEngine.step(0.05);
+  }
+  assert.equal(weakAco.dead, true);
+  const risen = raiseEngine.creeps.find((c) => c.isSummoned && c.name === 'Risen Ghoul');
+  assert.ok(risen, 'Acolyte killed by standard physical attack should raise a Risen Ghoul');
+
+  // Killing a Hexed Acolyte suppresses Raise Dead
+  const hexEngine = new GameEngine();
+  hexEngine.resetMatch(true);
+  const hexedAco = createCreepInstance(704, 'acolyte', 1, 4.5, 2.5, 'normal');
+  hexedAco.hp = 40;
+  hexEngine.creeps.push(hexedAco);
+  hexEngine.beginSpellTargeting('voodoo_hex');
+  hexEngine.castTargetedSpellAt(4.5, 2.5);
+  assert.equal(hexedAco.dead, true);
+  assert.equal(
+    hexEngine.creeps.some((c) => c.isSummoned),
+    false,
+    'Voodoo Hexed Acolyte must not raise a Risen Ghoul',
+  );
+
+  // 2. Roshan spawns with Aegis Shield and Tower Silence slam disables nearby towers only
+  const bossEngine = new GameEngine();
+  bossEngine.resetMatch(true);
+  bossEngine.gold = 1000;
+  assert.equal(bossEngine.tryDeployHero('juggernaut', 2, 1), true); // near Roshan (dist ~1.0, 0 stun RNG)
+  let farPad: { col: number; row: number } | null = null;
+  const stageGrid = bossEngine.getStage().grid;
+  for (let r = 0; r < stageGrid.length && !farPad; r++) {
+    for (let c = 9; c < stageGrid[r].length && !farPad; c++) {
+      if (stageGrid[r][c] === 'pad') farPad = { col: c, row: r };
+    }
+  }
+  assert.ok(farPad, 'Expected far pad tile on Stage 1');
+  assert.equal(bossEngine.tryDeployHero('sniper', farPad.col, farPad.row), true); // far from Roshan (dist > 6)
+  const nearHero = bossEngine.towers[0];
+  const farSniper = bossEngine.towers[1];
+
+  const roshan = createCreepInstance(705, 'roshan', 1, 2.5, 2.5, 'normal');
+  assert.ok(roshan.shieldHp > 0, 'Roshan spawns with Aegis Shield');
+  roshan.shieldHp = 0;
+  roshan.abilityTimer = 0.05;
+  bossEngine.creeps.push(roshan);
+
+  // Step through ability trigger (0.05s) + 0.65s slam telegraph
+  for (let i = 0; i < 20; i++) {
+    bossEngine.step(0.05);
+  }
+  assert.ok(roshan.shieldHp > 0, 'Roshan Slam refreshes Aegis Shield');
+  assert.ok(nearHero.disabledTimer > 0, 'Roshan Slam silences nearby tower within 2.35 tiles');
+  assert.equal(farSniper.disabledTimer, 0, 'Distant Sniper stays unaffected by Roshan Slam');
+  assert.ok((bossEngine.getHudSnapshot().bossCreep?.shieldHp ?? 0) > 0);
+});
+
+test('Top-10 TD modes catalog and Reverse Track inverted lanes behave accurately', () => {
+  assert.equal(GAME_MODE_LIST.length, 6);
+  assert.equal(MASTERY_NODE_LIST.length, 6);
+
+  const stage = STAGE_LIST[0];
+  const normalLanes = getEffectiveStageLanes(stage, false);
+  const reversedLanes = getEffectiveStageLanes(stage, true);
+  assert.equal(reversedLanes.length, normalLanes.length);
+  assert.deepEqual(reversedLanes[0][0], normalLanes[0][normalLanes[0].length - 1]);
+  assert.deepEqual(reversedLanes[0][reversedLanes[0].length - 1], normalLanes[0][0]);
+
+  const engine = new GameEngine();
+  engine.setGameMode('reverse', true);
+  assert.equal(engine.startNextWave(), true);
+  // Step enough for first creep spawn (spawnTimer starts at 0.15s)
+  for (let i = 0; i < 6; i++) engine.step(0.05);
+  assert.ok(engine.creeps.length >= 1, 'Reverse Track spawns Dire creep on Wave 1');
+  const firstCreep = engine.creeps[0];
+  const expectedStart = reversedLanes[0][0];
+  assert.ok(
+    Math.hypot(firstCreep.x - (expectedStart.col + 0.5), firstCreep.y - (expectedStart.row + 0.5)) < 1.0,
+    'Reverse Track spawns creep at the Ancient tile',
+  );
+  // Step further and ensure creep advances toward the original spawn (decreasing col on stage 1)
+  const xStart = firstCreep.x;
+  for (let i = 0; i < 16; i++) engine.step(0.05);
+  assert.ok(firstCreep.x < xStart, 'Reverse Track creep marches backward along inverted lane');
+});
+
+test('CHIMPS Mastery enforces 1 HP, no selling, no spells, no Mastery, and 0 bonus gold', () => {
+  const engine = new GameEngine();
+  assert.equal(engine.upgradeMasteryNode('combat_training'), true);
+  assert.equal(engine.upgradeMasteryNode('war_chest'), true);
+  engine.setGameMode('chimps', true);
+
+  assert.equal(engine.ancientHp, 1);
+  assert.equal(engine.maxAncientHp, 1);
+  assert.equal(engine.gold, 410, 'Warchest mastery gold bonus must be suspended in CHIMPS');
+  assert.equal(engine.isMasteryActive(), false);
+  assert.equal(engine.getMasteryBonuses().damageMult, 1);
+
+  const stageGrid = engine.getStage().grid;
+  let pad: { col: number; row: number } | null = null;
+  for (let r = 0; r < stageGrid.length && !pad; r++) {
+    for (let c = 0; c < stageGrid[r].length && !pad; c++) {
+      if (stageGrid[r][c] === 'pad') pad = { col: c, row: r };
+    }
+  }
+  assert.ok(pad);
+  assert.equal(engine.tryDeployHero('storm_knight', pad.col, pad.row), true);
+  engine.selectTower(engine.towers[0].id);
+  assert.equal(engine.sellSelectedTower(), false, 'Selling heroes is locked in CHIMPS');
+  assert.equal(engine.towers.length, 1);
+
+  engine.beginSpellTargeting('laguna');
+  assert.equal(engine.targetingSpell, null, 'Global spells are disabled in CHIMPS');
+  engine.beginSpellTargeting('glyph');
+  assert.equal(engine.glyphActiveTimer, 0, 'Glyph is disabled in CHIMPS');
+
+  // Wave completion awards 0 clear/early/interest bonus gold in CHIMPS
+  const goldBeforeWave = engine.gold;
+  engine.nextWaveTimer = 8;
+  assert.equal(engine.startNextWave(), true);
+  assert.equal(engine.gold, goldBeforeWave, 'Early wave send gives 0 bonus gold in CHIMPS');
+  // Clear pending spawns & creeps manually and step once to trigger wave clear
+  (engine as unknown as { pendingSpawns: unknown[]; pendingSpawnCursor: number }).pendingSpawns = [];
+  (engine as unknown as { pendingSpawnCursor: number }).pendingSpawnCursor = 0;
+  engine.creeps = [];
+  engine.step(0.05);
+  assert.equal(engine.waveActive, false);
+  assert.equal(engine.gold, goldBeforeWave, 'Wave clear awards 0 bonus gold in CHIMPS');
+});
+
+test('Iron Citadel enforces 4-Hero cap & 8 waves, Boss Rush spawns Roshan every wave, and Apopalypse streams waves', () => {
+  // 1. Iron Citadel
+  const iron = new GameEngine();
+  iron.setGameMode('iron', true);
+  assert.equal(iron.gold, 650);
+  assert.equal(iron.ancientHp, 1);
+  assert.equal(iron.getMode().totalWaves, 8);
+  const pads: { col: number; row: number }[] = [];
+  const grid = iron.getStage().grid;
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] === 'pad') pads.push({ col: c, row: r });
+    }
+  }
+  assert.ok(pads.length >= 5);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(iron.tryDeployHero('storm_knight', pads[i].col, pads[i].row), true);
+  }
+  assert.equal(iron.tryDeployHero('storm_knight', pads[4].col, pads[4].row), false, '5th hero blocked by Iron 4-hero cap');
+  const ironW8 = createWavePlan(8, 'iron');
+  assert.ok(ironW8.some((e) => e.type === 'roshan'), 'Iron Citadel final Wave 8 features Roshan');
+
+  // 2. Boss Rush
+  for (let w = 1; w <= 5; w++) {
+    const plan = createWavePlan(w, 'boss_rush');
+    assert.ok(plan.some((e) => e.type === 'roshan'), `Boss Rush wave ${w} spawns Roshan`);
+  }
+  const bossEngine = new GameEngine();
+  bossEngine.setGameMode('boss_rush', true);
+  assert.equal(bossEngine.getMode().totalWaves, 5);
+  assert.equal(bossEngine.gold, 550);
+  assert.equal(bossEngine.ancientHp, 15);
+
+  // 3. Apopalypse Rush continuous streaming
+  const apo = new GameEngine();
+  apo.setGameMode('apopalypse', true);
+  assert.equal(apo.gold, 395);
+  assert.equal(apo.startNextWave(), true);
+  // Drain wave 1 spawn queue rapidly into living creeps while keeping at least 1 alive
+  for (let i = 0; i < 200 && apo.wave === 1; i++) {
+    apo.step(0.05);
+  }
+  assert.equal(apo.wave, 2, 'Apopalypse Rush streams Wave 2 automatically while Wave 1 creeps remain');
+  assert.ok(apo.livingCreepCount > 0);
+});
+
+test('3x Turbo speed, Auto-Wave toggle, Citadel Mastery, Shatter Combo, Interest, Stars, and MVP tracking', () => {
+  // Pure helpers
+  assert.equal(computeEarnedStars(20, 20), 3);
+  assert.equal(computeEarnedStars(10, 20), 2);
+  assert.equal(computeEarnedStars(9, 20), 1);
+  assert.equal(computeEarnedStars(0, 20), 0);
+  assert.equal(calculateInterestGold(500, 0.1), 50);
+  assert.equal(calculateInterestGold(900, 0.1), 60, 'Defense Grid interest caps at +60g per wave');
+
+  const bonuses = computeMasteryBonuses(
+    {
+      combat_training: 2,
+      eagle_eye: 1,
+      treasury_interest: 3,
+      war_chest: 1,
+      arcane_cdr: 1,
+      elemental_combo: 2,
+    },
+    true,
+  );
+  assert.ok(Math.abs(bonuses.damageMult - 1.16) < 0.001);
+  assert.ok(Math.abs(bonuses.speedMult - 1.07) < 0.001);
+  assert.equal(bonuses.rangeBonus, 0.15);
+  assert.equal(bonuses.startingGoldBonus, 45);
+  assert.equal(bonuses.startingHpBonus, 1);
+  assert.equal(bonuses.interestPct, 0.1);
+  assert.equal(bonuses.comboBonusMult, 0.2);
+
+  const sven = HERO_BY_ID.storm_knight;
+  const baseStats = calculateTowerStats(sven, 1, [], false);
+  const masteredStats = calculateTowerStats(sven, 1, [], false, bonuses);
+  assert.ok(masteredStats.damage > baseStats.damage);
+  assert.ok(masteredStats.range > baseStats.range);
+
+  // Engine speed cycle + auto-wave
+  const engine = new GameEngine();
+  assert.equal(engine.masteryShards, INITIAL_MASTERY_SHARDS);
+  assert.equal(engine.toggleSpeed(), 2);
+  assert.equal(engine.toggleSpeed(), 3);
+  assert.equal(engine.toggleSpeed(), 1);
+
+  assert.equal(engine.upgradeMasteryNode('combat_training'), true);
+  assert.equal(engine.upgradeMasteryNode('treasury_interest'), true);
+  assert.equal(engine.upgradeMasteryNode('elemental_combo'), true);
+  assert.equal(engine.masteryShards, 0);
+
+  engine.resetMatch(true);
+  assert.equal(engine.toggleAutoWave(), true);
+  engine.nextWaveTimer = 1.9;
+  for (let i = 0; i < 42 && engine.wave === 0; i++) {
+    engine.step(0.05);
+  }
+  assert.equal(engine.wave, 1, 'Auto-Wave launches Wave 1 automatically after countdown');
+
+  // Deploy hero first so Shatter Combo (tower !== null) & MVP tracking both use real tower
+  const stageGrid = engine.getStage().grid;
+  let pad: { col: number; row: number } | null = null;
+  for (let r = 0; r < stageGrid.length && !pad; r++) {
+    for (let c = 0; c < stageGrid[r].length && !pad; c++) {
+      if (stageGrid[r][c] === 'pad') pad = { col: c, row: r };
+    }
+  }
+  assert.ok(pad);
+  assert.equal(engine.tryDeployHero('sniper', pad.col, pad.row), true);
+  const attackerTower = engine.towers[0];
+
+  // Shatter Combo amplifies damage on slowed creep & Roshan kill grants +1 Shard
+  const normalCreep = createCreepInstance(801, 'melee', 1, 3, 2.5, 'normal');
+  const slowedCreep = createCreepInstance(802, 'melee', 1, 3, 2.5, 'normal');
+  slowedCreep.slowTimer = 3.0;
+  slowedCreep.slowFactor = 0.5;
+  const hpNormalBefore = normalCreep.hp;
+  const hpSlowedBefore = slowedCreep.hp;
+  (engine as unknown as { damageCreep: Function }).damageCreep(normalCreep, 50, true, attackerTower);
+  (engine as unknown as { damageCreep: Function }).damageCreep(slowedCreep, 50, true, attackerTower);
+  const dmgNormal = hpNormalBefore - normalCreep.hp;
+  const dmgSlowed = hpSlowedBefore - slowedCreep.hp;
+  assert.ok(dmgSlowed > dmgNormal, 'Shatter Combo mastery increases damage on slowed creeps');
+
+  const shardsBeforeBoss = engine.masteryShards;
+  const roshan = createCreepInstance(803, 'roshan', 1, 3, 2.5, 'normal');
+  roshan.shieldHp = 0;
+  roshan.hp = 10;
+  engine.creeps.push(roshan);
+  (engine as unknown as { damageCreep: Function }).damageCreep(roshan, 50, true, attackerTower);
+  assert.equal(engine.masteryShards, shardsBeforeBoss + 1, 'Slaying Roshan awards +1 Mastery Shard');
+
+  // Free Respec refunds full invested shards
+  assert.equal(engine.respecMastery(), 3);
+  assert.equal(engine.masteryShards, shardsBeforeBoss + 4);
+
+  // Victory awards +3 Shards, stars, clearedModesByStage, and MVP Hero
+  attackerTower.kills = 12;
+  attackerTower.totalDamage = 4200;
+  engine.wave = engine.getMode().totalWaves;
+  engine.waveActive = true;
+  (engine as unknown as { pendingSpawns: unknown[]; pendingSpawnCursor: number }).pendingSpawns = [];
+  (engine as unknown as { pendingSpawnCursor: number }).pendingSpawnCursor = 0;
+  engine.creeps = [];
+  const shardsBeforeWin = engine.masteryShards;
+  for (let i = 0; i < 4 && engine.phase === 'playing'; i++) {
+    engine.step(0.05);
+  }
+  assert.equal(engine.phase, 'victory');
+  assert.equal(engine.earnedStars, 3);
+  assert.equal(engine.masteryShards, shardsBeforeWin + 3);
+  const snap = engine.getHudSnapshot();
+  assert.equal(snap.mvpHero?.heroName, 'Sniper');
+  assert.ok(snap.mvpHero && snap.mvpHero.totalDamage >= 4200);
+  assert.ok(snap.clearedModesByStage[engine.stageId]?.includes('standard'));
+});
+
+test('stage completion triggers a triumphant multi-voice fanfare scaled by earned stars', () => {
+  const star1Notes = buildVictoryFanfareNotes(1);
+  const star2Notes = buildVictoryFanfareNotes(2);
+  const star3Notes = buildVictoryFanfareNotes(3);
+
+  assert.ok(star1Notes.length >= 10, 'Fanfare includes rising call and full D Major resolution chord');
+  assert.ok(star2Notes.length > star1Notes.length, '2-star clear adds radiant octave chime');
+  assert.ok(star3Notes.length > star2Notes.length, '3-star clear adds grand arpeggio crown');
+
+  // Rising arpeggio motif before final resolution chord, finishing concisely (~1.5s)
+  assert.ok(star3Notes[3].startFreq > star3Notes[0].startFreq);
+  const maxEndSec = Math.max(...star3Notes.map((n) => n.delaySec + n.durationSec));
+  assert.ok(maxEndSec > 1.2 && maxEndSec <= 1.65, `Fanfare duration ${maxEndSec.toFixed(2)}s should be concise and triumphant`);
+
+  const victorySpy = mock.method(gameAudio, 'playVictory');
+  try {
+    const engine = new GameEngine();
+    engine.resetMatch(true);
+    engine.ancientHp = Math.max(1, Math.floor(engine.maxAncientHp * 0.4)); // 1-star clear
+    engine.wave = engine.getMode().totalWaves;
+    engine.waveActive = true;
+    (engine as unknown as { pendingSpawns: unknown[]; pendingSpawnCursor: number }).pendingSpawns = [];
+    (engine as unknown as { pendingSpawnCursor: number }).pendingSpawnCursor = 0;
+    engine.creeps = [];
+    engine.step(0.05);
+
+    assert.equal(engine.phase, 'victory');
+    assert.equal(victorySpy.mock.callCount(), 1);
+    assert.deepEqual(victorySpy.mock.calls[0].arguments, [1]);
+
+    // 3-star clear on full Ancient HP
+    engine.resetMatch(true);
+    engine.wave = engine.getMode().totalWaves;
+    engine.waveActive = true;
+    (engine as unknown as { pendingSpawns: unknown[]; pendingSpawnCursor: number }).pendingSpawns = [];
+    (engine as unknown as { pendingSpawnCursor: number }).pendingSpawnCursor = 0;
+    engine.creeps = [];
+    engine.step(0.05);
+
+    assert.equal(engine.phase, 'victory');
+    assert.equal(victorySpy.mock.callCount(), 2);
+    assert.deepEqual(victorySpy.mock.calls[1].arguments, [3]);
+  } finally {
+    victorySpy.mock.restore();
+  }
+});
+
+
+
+
+
 
 
 
