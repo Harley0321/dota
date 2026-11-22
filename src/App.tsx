@@ -1,13 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AchievementsModal } from './components/AchievementsModal';
 import {
   AchievementToastOverlay,
   type ActiveAchievementToast,
 } from './components/AchievementToastOverlay';
 import { AnalyticsSandboxModal } from './components/AnalyticsSandboxModal';
+import { ArcaneForgeModal } from './components/ArcaneForgeModal';
 import { BattleHud } from './components/BattleHud';
 import { MapWorkshopModal } from './components/MapWorkshopModal';
 import { MasteryModal } from './components/MasteryModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { OutcomeModal } from './components/OutcomeModal';
 import { PerkDraftModal } from './components/PerkDraftModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -15,6 +17,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { ACHIEVEMENT_CATALOG, type AchievementId } from './game/achievements';
 import { gameAudio } from './game/audio';
 import {
+  DEFAULT_STAGE_ID,
   GAME_MODE_BY_ID,
   GRID_COLS,
   GRID_ROWS,
@@ -44,12 +47,6 @@ import type {
   TalentBranchChoice,
   TargetPriority,
 } from './game/types';
-
-const ArcaneForgeModal = lazy(() =>
-  import('./components/ArcaneForgeModal').then((m) => ({
-    default: m.ArcaneForgeModal,
-  })),
-);
 
 function mapPhaseToBodyState(phase: HudSnapshot['phase']): string {
   if (phase === 'victory' || phase === 'gameover') return 'gameover';
@@ -177,6 +174,7 @@ export default function App() {
   const workshopOpenRef = useRef(workshopOpen);
   workshopOpenRef.current = workshopOpen;
   const pausedBySettingsRef = useRef(false);
+  const pausedByForgeRef = useRef(false);
   const hudCollapsedRef = useRef(hudCollapsed);
   const needsStaticRedrawRef = useRef(true);
   const seenUnlockedRef = useRef<Set<AchievementId>>(
@@ -293,9 +291,25 @@ export default function App() {
     const engine = engineRef.current!;
     if (engine.phase === 'playing') {
       engine.phase = 'paused';
+      pausedByForgeRef.current = true;
       syncHud();
+    } else {
+      pausedByForgeRef.current = false;
     }
     setForgeOpen(true);
+  }, [syncHud]);
+
+  const handleCloseForge = useCallback(() => {
+    const engine = engineRef.current!;
+    setForgeOpen(false);
+    if (pausedByForgeRef.current && engine.phase === 'paused') {
+      pausedByForgeRef.current = false;
+      engine.phase = 'playing';
+      canvasRef.current?.focus();
+      syncHud();
+    } else {
+      pausedByForgeRef.current = false;
+    }
   }, [syncHud]);
 
   const handleOpenSettings = useCallback(() => {
@@ -540,7 +554,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (forgeOpenRef.current) {
         if (e.key === 'Escape') {
-          setForgeOpen(false);
+          handleCloseForge();
         }
         return;
       }
@@ -669,7 +683,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCloseSettings, handlePauseToggle, handleStartBattle, syncHud]);
+  }, [handleCloseForge, handleCloseSettings, handlePauseToggle, handleStartBattle, syncHud]);
 
   const screenToTile = useCallback((clientX: number, clientY: number) => {
     let metrics = boardMetricsRef.current;
@@ -836,11 +850,17 @@ export default function App() {
 
   const handleOpenAchievements = useCallback(() => setAchievementsOpen(true), []);
   const handleCloseAchievements = useCallback(() => setAchievementsOpen(false), []);
-  const handleCloseForge = useCallback(() => setForgeOpen(false), []);
   const handleOpenAnalytics = useCallback(() => setAnalyticsOpen(true), []);
   const handleCloseAnalytics = useCallback(() => setAnalyticsOpen(false), []);
   const handleOpenWorkshop = useCallback(() => setWorkshopOpen(true), []);
   const handleCloseWorkshop = useCallback(() => setWorkshopOpen(false), []);
+  const handleStagesChanged = useCallback(() => {
+    const engine = engineRef.current!;
+    if (!(engine.stageId in STAGE_BY_ID)) {
+      engine.setStage(DEFAULT_STAGE_ID);
+    }
+    syncHud();
+  }, [syncHud]);
 
   const handleToggleFavoriteStage = useCallback(
     (stageId: StageId) => {
@@ -1179,7 +1199,7 @@ export default function App() {
       <MapWorkshopModal
         open={workshopOpen}
         onPlayCustomStage={handlePlayCustomStage}
-        onStagesChanged={syncHud}
+        onStagesChanged={handleStagesChanged}
         onClose={handleCloseWorkshop}
       />
 
@@ -1236,15 +1256,15 @@ export default function App() {
       />
 
       {forgeOpen && (
-        <Suspense fallback={null}>
-          <ArcaneForgeModal
-            open={forgeOpen}
-            customPortraits={customPortraits}
-            onEquipPortrait={handleEquipPortrait}
-            onClose={handleCloseForge}
-          />
-        </Suspense>
+        <ArcaneForgeModal
+          open={forgeOpen}
+          customPortraits={customPortraits}
+          onEquipPortrait={handleEquipPortrait}
+          onClose={handleCloseForge}
+        />
       )}
+
+      <OfflineIndicator phase={hud.phase} />
     </main>
   );
 }

@@ -17,6 +17,7 @@ import {
   GAME_MODE_BY_ID,
   getNextStageId,
   STAGE_BY_ID,
+  STAGE_LIST,
 } from '../game/data';
 import { computeMutatorShardBonus } from '../game/rules';
 import type { HudSnapshot, StageId } from '../game/types';
@@ -46,8 +47,8 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = React.memo(({
 
   const isPaused = hud.phase === 'paused';
   const isVictory = hud.phase === 'victory';
-  const activeStage = STAGE_BY_ID[hud.stageId];
-  const activeMode = GAME_MODE_BY_ID[hud.gameMode];
+  const activeStage = STAGE_BY_ID[hud.stageId] ?? STAGE_LIST[0];
+  const activeMode = GAME_MODE_BY_ID[hud.gameMode] ?? GAME_MODE_BY_ID.standard;
   const nextStageId = getNextStageId(hud.stageId);
   const nextStage = nextStageId ? STAGE_BY_ID[nextStageId] : null;
   const stars = hud.earnedStars;

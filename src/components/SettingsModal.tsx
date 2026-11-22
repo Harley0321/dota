@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Map as MapIcon, Music, Settings, Shield, Swords, Volume2, VolumeX, Waves, X } from 'lucide-react';
+import { Eye, HardDriveDownload, Map as MapIcon, Music, Settings, Shield, Swords, Volume2, VolumeX, Waves, Wifi, WifiOff, X } from 'lucide-react';
 import {
   DIFFICULTY_BY_ID,
   DIFFICULTY_LIST,
@@ -11,6 +11,7 @@ import {
 } from '../game/data';
 import { MUSIC_TRACK_OPTIONS, resolveMusicTrack } from '../game/music';
 import { CUSTOM_STAGE_LIST, getAllAvailableStages } from '../game/stages';
+import { useOfflineCacheStatus, useOnlineStatus } from '../hooks/usePWA';
 import type {
   AudioSettings,
   DifficultyLevel,
@@ -20,6 +21,7 @@ import type {
   StageDifficultyTier,
   StageId,
 } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 import { StageMiniMap } from './StageMiniMap';
 
 type SettingsStageFilter = StageDifficultyTier | 'Custom';
@@ -79,6 +81,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
   onToggleColorblindMode,
   onClose,
 }) => {
+  const isOnline = useOnlineStatus();
+  const offlineReady = useOfflineCacheStatus();
   const activeStage = STAGE_BY_ID[stageId] ?? STAGE_LIST[0];
   const [stageTierFilter, setStageTierFilter] = useState<SettingsStageFilter>(
     activeStage.isCustom ? 'Custom' : activeStage.difficultyLabel,
@@ -663,6 +667,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = React.memo(({
                   }`}
                 />
               </button>
+            </div>
+          </div>
+
+          {/* Offline Play & App Install */}
+          <div
+            data-testid="settings-offline-card"
+            className="rounded-lg border border-slate-800 bg-[#0b0f18] p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-emerald-300">
+                  <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-100">
+                    Offline Play &amp; App Install
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    All 10 heroes, 100+ battlefields, items, spells, procedural audio, and local saves run offline.
+                  </p>
+                </div>
+              </div>
+
+              <PWAInstallButton variant="settings" />
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-semibold ${
+                  isOnline
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                }`}
+              >
+                {isOnline ? (
+                  <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{isOnline ? 'Connection: Online' : 'Connection: Offline (Local Cache)'}</span>
+              </span>
+
+              <span
+                data-testid="offline-cache-status"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-semibold ${
+                  offlineReady
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : 'border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+              >
+                <span>
+                  {offlineReady ? 'Offline Cache Ready' : 'Caching Assets for Offline...'}
+                </span>
+              </span>
             </div>
           </div>
         </div>

@@ -31,6 +31,7 @@ import type {
   StageDifficultyTier,
   StageId,
 } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 import { StageMiniMap } from './StageMiniMap';
 
 interface TitleScreenProps {
@@ -211,13 +212,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
       </div>
 
       {/* Main Left-Focal Lockup + 100-Stage Campaign Browser */}
-      <div className="relative z-10 flex flex-1 items-center px-4 py-5 sm:px-10 lg:px-14">
+      <div className="relative z-10 flex flex-1 items-center px-3 py-3 sm:px-10 sm:py-5 lg:px-14">
         <div className="w-full max-w-4xl">
           {/* Custom Inline SVG Ancient Emblem */}
-          <div className="mb-2 flex items-center gap-3">
+          <div className="mb-1.5 sm:mb-2 flex items-center gap-2.5 sm:gap-3">
             <svg
               viewBox="0 0 48 48"
-              className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
+              className="h-8 w-8 sm:h-10 sm:w-10 shrink-0"
               aria-hidden="true"
             >
               <polygon
@@ -240,16 +241,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                 strokeLinecap="round"
               />
             </svg>
-            <div className="text-xs font-medium tracking-widest text-amber-300/90 uppercase">
+            <div className="text-[11px] sm:text-xs font-medium tracking-widest text-amber-300/90 uppercase">
               Radiant Citadel Defense
             </div>
           </div>
 
-          <h1 className="font-display text-3xl font-bold tracking-tight text-slate-50 sm:text-5xl text-balance hud-text-stroke">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-50 sm:text-5xl text-balance hud-text-stroke">
             Dota Defense TD
           </h1>
 
-          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-300">
+          <p className="mt-1 sm:mt-1.5 max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-300">
             Summon 10 Dota 2 heroes, unlock branching talents &amp; ultimates, craft Mythic items,
             and defend across {allAvailableStages.length} battlefields.
           </p>
@@ -467,14 +468,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                         onSelectStage(stagesInTier[0].id);
                       }
                     }}
-                    className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                    className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2.5 py-1.5 text-left text-[10px] sm:text-xs transition-colors cursor-pointer ${
                       isActive
                         ? tier.activeTabClass
                         : 'border-slate-700/80 bg-[#0d131f]/88 text-slate-300 hover:border-slate-500 hover:bg-[#131b2b]'
                     }`}
                   >
                     <span className="font-bold truncate">{tier.label}</span>
-                    <span className="font-mono-num text-[10px] opacity-85 whitespace-nowrap">
+                    <span className="font-mono-num text-[9px] sm:text-[10px] opacity-85 whitespace-nowrap">
                       {clearedInTier > 0 ? `${clearedInTier}/25` : tier.rangeLabel}
                     </span>
                   </button>
@@ -490,7 +491,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   setBrowseTab('Favorites');
                   setExtraPage(0);
                 }}
-                className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2.5 py-1.5 text-left text-[10px] sm:text-xs transition-colors cursor-pointer ${
                   browseTab === 'Favorites'
                     ? 'border-pink-400/60 bg-pink-500/15 text-pink-200'
                     : 'border-slate-700/80 bg-[#0d131f]/88 text-slate-300 hover:border-slate-500'
@@ -514,7 +515,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   setBrowseTab('Custom');
                   setExtraPage(0);
                 }}
-                className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2.5 py-1.5 text-left text-[10px] sm:text-xs transition-colors cursor-pointer ${
                   browseTab === 'Custom'
                     ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
                     : 'border-slate-700/80 bg-[#0d131f]/88 text-slate-300 hover:border-slate-500'
@@ -683,12 +684,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
             </p>
           </div>
 
-          <div className="mt-3.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               data-start="true"
               onClick={onStart}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-lg transition-transform duration-150 hover:bg-amber-400 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-lg transition-transform duration-150 hover:bg-amber-400 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Swords className="h-4 w-4" aria-hidden="true" />
               <span>
@@ -700,11 +701,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
               type="button"
               data-testid="title-mastery-btn"
               onClick={onOpenMastery}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#121826]/90 px-3 py-2 text-xs sm:text-sm font-semibold text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#121826]/90 px-2.5 py-2 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
               <span>Mastery</span>
-              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-xs font-bold text-amber-300">
+              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-amber-300">
                 {masteryShards}
               </span>
             </button>
@@ -713,7 +714,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
               type="button"
               data-testid="title-workshop-btn"
               onClick={onOpenWorkshop}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-[#121826]/90 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-[#121826]/90 px-2.5 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Hammer className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
               <span>Map Workshop</span>
@@ -722,7 +723,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
             <button
               type="button"
               onClick={onOpenForge}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-2.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
               <span>Arcane Forge</span>
@@ -731,11 +732,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
             <button
               type="button"
               onClick={onOpenAchievements}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-2.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Trophy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
               <span>Achievements</span>
-              <span className="font-mono-num text-xs text-slate-400">
+              <span className="font-mono-num text-[11px] text-slate-400">
                 ({unlockedAchievementsCount}/{totalAchievementsCount})
               </span>
             </button>
@@ -744,11 +745,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
               type="button"
               onClick={onOpenSettings}
               aria-label="Open audio and game settings"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-2.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
               <span>Settings</span>
             </button>
+
+            <PWAInstallButton variant="title" />
           </div>
         </div>
       </div>

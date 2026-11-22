@@ -7,10 +7,12 @@ import {
   Sparkles,
   Upload,
   Wand2,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { HERO_LIST } from '../game/data';
 import type { ForgedImage, HeroId } from '../game/types';
+import { useOnlineStatus } from '../hooks/usePWA';
 
 type ForgeMode = 'create_edit' | 'high_quality';
 type ImageSizeOption = '1K' | '2K' | '4K';
@@ -74,6 +76,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
   const [activeImage, setActiveImage] = useState<ForgedImage | null>(null);
   const [equippedNotice, setEquippedNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isOnline = useOnlineStatus();
 
   if (!open) return null;
 
@@ -108,6 +111,10 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isOnline) {
+      setError('Arcane Forge AI image generation requires an internet connection. Offline gameplay remains fully available.');
+      return;
+    }
     if (!prompt.trim()) {
       setError('Enter a text prompt before forging an image.');
       return;
@@ -201,6 +208,18 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
             onSubmit={handleSubmit}
             className="flex flex-col gap-4 border-b border-slate-800 p-5 lg:col-span-6 lg:border-b-0 lg:border-r"
           >
+            {!isOnline && (
+              <div
+                role="status"
+                data-testid="forge-offline-notice"
+                className="flex items-start gap-2.5 rounded-lg border border-amber-400/50 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-200"
+              >
+                <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <span>
+                  You are currently offline. Tower defense battles run fully offline, while AI artwork forging needs an internet connection.
+                </span>
+              </div>
+            )}
             {/* Segmented Mode Control */}
             <div>
               <span className="block text-xs font-semibold text-slate-400 mb-1.5">

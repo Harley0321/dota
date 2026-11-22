@@ -16,6 +16,7 @@ import {
   Lock,
   MapPin,
   Moon,
+  MoreHorizontal,
   Move,
   Pause,
   Play,
@@ -31,6 +32,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
@@ -217,6 +219,9 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   onCloseTowerInspector,
 }) => {
   const [waveIntelOpen, setWaveIntelOpen] = useState(false);
+  const [tacticsDrawerOpen, setTacticsDrawerOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<'overview' | 'armory' | 'priority'>('overview');
 
   const unlockedCount = useMemo(
     () => Object.keys(hud.unlockedAchievements).length,
@@ -377,11 +382,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-2">
-      {/* Compact Top Perimeter Bar */}
+      {/* Compact Top Perimeter Bar (Strictly 1 row on mobile & tablet) */}
       <div className="relative flex flex-col gap-1">
-        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1 sm:gap-2">
+        <div className="flex flex-nowrap items-center justify-between gap-1 sm:gap-2">
           {/* Top-Left Readouts + D3 Gold Income Chart */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink">
             <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2.5 rounded-md border border-amber-500/25 bg-[#0c1018]/92 px-1.5 sm:px-2.5 py-1 shadow-md shrink-0">
               {/* Ancient HP */}
               <div className="flex items-center gap-1 sm:gap-1.5">
@@ -394,11 +399,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   />
                 </svg>
                 <div className="flex items-baseline gap-1 leading-none">
-                  <span className="hidden sm:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <span className="hidden lg:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
                     Ancient
                   </span>
                   <span
-                    className={`font-mono-num text-[11px] sm:text-sm font-bold hud-text-stroke ${
+                    className={`font-mono-num text-[11px] sm:text-xs xl:text-sm font-bold hud-text-stroke ${
                       hpCritical ? 'text-red-400' : 'text-emerald-300'
                     }`}
                   >
@@ -423,10 +428,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   <circle cx="12" cy="12" r="4.5" fill="none" stroke="#78350f" strokeWidth="1.5" />
                 </svg>
                 <div className="flex items-baseline gap-1 leading-none">
-                  <span className="hidden sm:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <span className="hidden lg:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
                     Gold
                   </span>
-                  <span className="font-mono-num text-[11px] sm:text-sm font-bold text-amber-300 hud-text-stroke">
+                  <span className="font-mono-num text-[11px] sm:text-xs xl:text-sm font-bold text-amber-300 hud-text-stroke">
                     {hud.gold}
                   </span>
                 </div>
@@ -440,7 +445,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   <span
                     data-testid="active-mode-badge"
                     title={`${activeMode.name}: ${activeMode.rulesHint}`}
-                    className="hidden sm:inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap"
+                    className="hidden lg:inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap"
                     style={{ borderColor: `${activeMode.badgeColor}88` }}
                   >
                     {activeMode.shortName}
@@ -454,10 +459,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   {activeStage.shortName} ·
                 </span>
                 <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
-                  <span className="sm:hidden">W</span>
-                  <span className="hidden sm:inline">Wave</span>
+                  <span className="lg:hidden">W</span>
+                  <span className="hidden lg:inline">Wave</span>
                 </span>
-                <span className="font-mono-num text-[11px] sm:text-sm font-bold text-slate-100 hud-text-stroke">
+                <span className="font-mono-num text-[11px] sm:text-xs xl:text-sm font-bold text-slate-100 hud-text-stroke">
                   {hud.wave}/{hud.totalWaves}
                 </span>
               </div>
@@ -482,25 +487,25 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 </>
               )}
 
-              <div className="hidden sm:block h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+              <div className="hidden md:block h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
 
               {/* Kills */}
-              <div className="hidden sm:flex items-baseline gap-1 leading-none">
+              <div className="hidden md:flex items-baseline gap-1 leading-none">
                 <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
                   Slain
                 </span>
-                <span className="font-mono-num text-xs sm:text-sm font-bold text-slate-200 hud-text-stroke">
+                <span className="font-mono-num text-xs xl:text-sm font-bold text-slate-200 hud-text-stroke">
                   {hud.kills}
                 </span>
               </div>
 
-              <div className="h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
+              <div className="hidden sm:block h-3.5 w-px bg-slate-700/80" aria-hidden="true" />
 
               {/* Battle Clock + Fast Forward / Turbo Mode Indicator */}
               <div
                 data-testid="battle-game-clock"
                 aria-label={`Battle clock ${formattedClock}${isFastForward ? `, ${isTurbo ? 'turbo 3x' : 'fast forward 2x'} active` : ''}`}
-                className="flex items-center gap-1 sm:gap-1.5 leading-none"
+                className="hidden sm:flex items-center gap-1 sm:gap-1.5 leading-none"
               >
                 <Clock
                   className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${
@@ -509,7 +514,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   aria-hidden="true"
                 />
                 <span
-                  className={`font-mono-num text-[11px] sm:text-sm font-bold hud-text-stroke ${
+                  className={`font-mono-num text-[11px] sm:text-xs xl:text-sm font-bold hud-text-stroke ${
                     isTurbo ? 'text-rose-300' : isFastForward ? 'text-amber-300' : 'text-slate-200'
                   }`}
                 >
@@ -535,7 +540,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       aria-hidden="true"
                     />
                     <span>
-                      <span className="hidden md:inline">{isTurbo ? 'TURBO ' : 'FAST '}</span>
+                      <span className="hidden lg:inline">{isTurbo ? 'TURBO ' : 'FAST '}</span>
                       <span className="font-mono-num">{hud.speedMultiplier}×</span>
                     </span>
                   </span>
@@ -547,8 +552,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               <GoldIncomeHud goldByWave={hud.goldByWave} currentWave={hud.wave} />
             </div>
 
-            {/* Day/Night Cycle & World Buffs Pill */}
-            <div className="pointer-events-auto hidden lg:flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-bold shadow-md shrink-0">
+            {/* Day/Night Cycle & World Buffs Pill (Desktop >= xl) */}
+            <div className="pointer-events-auto hidden xl:flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-bold shadow-md shrink-0">
               <span
                 data-testid="day-night-badge"
                 title={
@@ -607,7 +612,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           </div>
 
           {/* Top-Right Compact Utility Controls */}
-          <div className="pointer-events-auto ml-auto sm:ml-0 flex items-center gap-0.5 sm:gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
+          <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
           <button
             type="button"
             tabIndex={-1}
@@ -664,6 +669,28 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             <span className="hidden xl:inline">Auto</span>
           </button>
 
+          {/* Compact Mobile & Tablet (< xl) Tactics Drawer Toggle */}
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="tactics-drawer-btn"
+            aria-expanded={tacticsDrawerOpen}
+            aria-label="Toggle Tactical Actions (Vanguard, Chop, Maze, Caravan, Courier, Enrage)"
+            title="Tactical World Actions"
+            onClick={() => {
+              setTacticsDrawerOpen((prev) => !prev);
+              setMoreMenuOpen(false);
+            }}
+            className={`xl:hidden inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              tacticsDrawerOpen || hasInteractiveMode || hud.enrageNextWave
+                ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60'
+                : 'bg-slate-800/90 text-sky-200 hover:bg-slate-700'
+            }`}
+          >
+            <Wrench className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden sm:inline">Tactics</span>
+          </button>
+
           <button
             type="button"
             tabIndex={-1}
@@ -674,14 +701,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label="Open DPS Analytics & Sandbox Lab"
             title="Live DPS Leaderboard, Perks & Sandbox Lab"
-            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`hidden xl:inline-flex h-7 items-center gap-1 rounded px-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hud.sandboxMode
                 ? 'bg-purple-500/25 text-purple-200 ring-1 ring-purple-400/60'
                 : 'bg-slate-800/90 text-sky-200 hover:bg-slate-700'
             }`}
           >
             <BarChart3 className="h-3 w-3 text-sky-300" aria-hidden="true" />
-            <span className="hidden xl:inline">{hud.sandboxMode ? 'Sandbox' : 'DPS'}</span>
+            <span>{hud.sandboxMode ? 'Sandbox' : 'DPS'}</span>
           </button>
 
           <button
@@ -694,11 +721,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={`Open Citadel Mastery Tree (${hud.masteryShards} shards)`}
             title={`Citadel Mastery Tree (${hud.masteryShards} Shards)`}
-            className="inline-flex h-6 sm:h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
             <span className="hidden 2xl:inline">Mastery</span>
-            <span className="font-mono-num text-[10px] sm:text-[11px] text-amber-300">
+            <span className="font-mono-num text-[11px] text-amber-300">
               {hud.masteryShards}
             </span>
           </button>
@@ -712,7 +739,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={`View achievements (${unlockedCount} of ${totalAchievements} unlocked)`}
             title={`Achievements (${unlockedCount}/${totalAchievements})`}
-            className="hidden sm:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trophy className="h-3 w-3 text-amber-300" aria-hidden="true" />
             <span className="font-mono-num text-[11px]">
@@ -729,7 +756,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label="Open Arcane Forge image studio"
             title="Arcane Forge Hero Portrait Studio"
-            className="hidden md:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             <span className="hidden 2xl:inline">Forge</span>
@@ -761,7 +788,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onToggleMute();
             }}
             aria-label={hud.muted ? 'Unmute audio [M]' : 'Mute audio [M]'}
-            className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
           >
             {hud.muted ? (
               <VolumeX className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
@@ -791,7 +818,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onRestart();
             }}
             aria-label="Restart match [R]"
-            className="hidden sm:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -805,16 +832,37 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label="Open settings menu"
             title="Settings (Audio, Maps & Accessibility)"
-            className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          {/* Compact Mobile & Tablet (< xl) Tools & Settings Menu Trigger */}
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="mobile-tools-menu-btn"
+            aria-expanded={moreMenuOpen}
+            aria-label="Open Tools, Mastery, Forge, Audio and Settings Menu"
+            title="More Tools & Settings"
+            onClick={() => {
+              setMoreMenuOpen((prev) => !prev);
+              setTacticsDrawerOpen(false);
+            }}
+            className={`xl:hidden inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded transition-colors cursor-pointer ${
+              moreMenuOpen
+                ? 'bg-amber-500 text-slate-950'
+                : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           </div>
         </div>
 
-        {/* Tactical World & Economy Action Strip (Left side below main readout bar) */}
+        {/* Desktop (>= xl) Inline Tactical World & Economy Strip */}
         {!hudCollapsed && (
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="hidden xl:flex flex-wrap items-center justify-between gap-1.5">
             <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-700/75 bg-[#0c1018]/92 px-1.5 py-1 shadow">
               <button
                 type="button"
@@ -934,13 +982,205 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </div>
 
             {hud.activePerks.length > 0 && (
-              <div className="pointer-events-auto hidden md:flex items-center gap-1 rounded-md border border-amber-500/35 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-semibold text-amber-200">
+              <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-amber-500/35 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-semibold text-amber-200">
                 <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
                 <span>
                   Perks: {hud.activePerks.map((id) => PERK_BY_ID[id]?.name ?? id).join(' · ')}
                 </span>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Mobile/Tablet (< xl) Expandable Tactical World Drawer */}
+        {tacticsDrawerOpen && (
+          <div
+            role="region"
+            aria-label="Tactical world and economy actions"
+            className="xl:hidden pointer-events-auto absolute top-full right-0 z-30 mt-1 grid w-full max-w-[min(24rem,calc(100vw-16px))] grid-cols-2 gap-1.5 rounded-lg border border-amber-500/40 bg-[#0c1018]/97 p-2 shadow-2xl"
+          >
+            <button
+              type="button"
+              disabled={!hud.summoningVanguardMode && (hud.vanguardCooldown > 0 || !canAfford(hud.gold, VANGUARD_COST))}
+              onClick={() => {
+                onBeginSummonVanguard();
+                setTacticsDrawerOpen(false);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-bold text-sky-200 disabled:opacity-45 cursor-pointer"
+            >
+              <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {hud.vanguardCooldown > 0 ? `Vanguard ${hud.vanguardCooldown.toFixed(0)}s` : `Vanguard ${VANGUARD_COST}g`}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={!hud.choppingTreeMode && !canAfford(hud.gold, TREE_CHOP_COST)}
+              onClick={() => {
+                onBeginChopTree();
+                setTacticsDrawerOpen(false);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-bold text-emerald-200 disabled:opacity-45 cursor-pointer"
+            >
+              <Axe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Chop {TREE_CHOP_COST}g</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onToggleBarricadeMode();
+                setTacticsDrawerOpen(false);
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-bold cursor-pointer ${
+                hud.placingBarricadeMode
+                  ? 'border-blue-400 bg-blue-500/25 text-blue-200'
+                  : 'border-slate-700 bg-slate-900 text-blue-200'
+              }`}
+            >
+              <BrickWall className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Maze ({hud.mazeBarricades.length}) · {BARRICADE_COST}g</span>
+            </button>
+            <button
+              type="button"
+              disabled={hud.caravanCount >= MAX_CARAVAN_STACKS || !canAfford(hud.gold, CARAVAN_COST)}
+              onClick={onInvestCaravan}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-bold text-amber-200 disabled:opacity-45 cursor-pointer"
+            >
+              <span>Caravan {hud.caravanCount}/{MAX_CARAVAN_STACKS} · {CARAVAN_COST}g</span>
+            </button>
+            <button
+              type="button"
+              disabled={hud.mercenarySendCooldown > 0}
+              onClick={() => {
+                onSendMercenary('treasure_courier');
+                setTacticsDrawerOpen(false);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-bold text-yellow-300 disabled:opacity-45 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {hud.mercenarySendCooldown > 0 ? `Send ${hud.mercenarySendCooldown.toFixed(0)}s` : 'Send Courier'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={hud.waveActive}
+              aria-pressed={hud.enrageNextWave}
+              onClick={onToggleEnrageWave}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-bold disabled:opacity-45 cursor-pointer ${
+                hud.enrageNextWave
+                  ? 'border-red-400 bg-red-500/25 text-red-200'
+                  : 'border-slate-700 bg-slate-900 text-rose-200'
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{hud.enrageNextWave ? 'Enraged W+1!' : 'Enrage W+1'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Mobile/Tablet (< xl) Expandable Tools & Settings Drawer */}
+        {moreMenuOpen && (
+          <div
+            role="menu"
+            aria-label="Game tools and settings"
+            className="xl:hidden pointer-events-auto absolute top-full right-0 z-30 mt-1 grid w-64 max-w-[calc(100vw-16px)] grid-cols-2 gap-1.5 rounded-lg border border-amber-500/40 bg-[#0c1018]/97 p-2 shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onOpenAnalytics();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-sky-200 cursor-pointer"
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              <span>{hud.sandboxMode ? 'Sandbox' : 'DPS Lab'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onOpenMastery();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-amber-200 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              <span>Mastery ({hud.masteryShards})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onOpenAchievements();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-amber-200 cursor-pointer"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              <span>Trophies {unlockedCount}/{totalAchievements}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onOpenForge();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-sky-300 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Forge Art</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onToggleMute();
+                setMoreMenuOpen(false);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 cursor-pointer"
+            >
+              {hud.muted ? (
+                <VolumeX className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{hud.muted ? 'Unmute' : 'Mute'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onRestart();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-slate-200 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Restart</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onOpenSettings();
+              }}
+              className="col-span-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3 text-xs font-bold text-slate-950 cursor-pointer"
+            >
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Battle &amp; Audio Settings</span>
+            </button>
+          </div>
+        )}
+
+        {/* Active Map-Targeting Cancel Strip for Mobile/Tablet (< xl) */}
+        {hasInteractiveMode && (
+          <div className="xl:hidden pointer-events-auto self-center">
+            <button
+              type="button"
+              onClick={onCancelActiveModes}
+              className="inline-flex items-center gap-1.5 rounded-md border border-rose-400/75 bg-[#1a0d14]/95 px-2.5 py-1 text-[11px] font-bold text-rose-100 shadow-lg cursor-pointer"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+              <span>Tap target tile on map · Cancel</span>
+            </button>
           </div>
         )}
 
@@ -1093,9 +1333,12 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
         </div>
       </div>
 
-      {/* Responsive Dota 2 Hero Command Dock (Positioned cleanly inside bottom safe margin) */}
+      {/* Responsive Dota 2 Hero Command Dock (Compact single-row rails on mobile/tablet & landscape phone, full dock on xl:) */}
       {!hudCollapsed && (
-        <div className="pointer-events-auto relative mx-auto flex w-full max-w-7xl flex-col gap-1.5 md:flex-row md:items-end md:justify-between">
+        <div
+          data-testid="battle-bottom-dock"
+          className="pointer-events-auto relative mx-auto flex w-full max-w-7xl flex-col gap-1 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end xl:flex-row xl:items-end xl:justify-between"
+        >
           {/* When Roshan's boss bar occupies Top-Center, render level-up callout unobtrusively above dock */}
           {bossCreep && hud.recentLevelUp && recentLevelUpHero && (
             <button
@@ -1112,26 +1355,57 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </button>
           )}
 
-          {/* Left Slot: Swaps cleanly between Hero Roster [1-4] and Selected Dota 2 Hero Inspector */}
+          {/* Left Slot: Swaps cleanly between Hero Roster and Selected Dota 2 Hero Inspector */}
           {selectedTower && selectedTowerHero && selectedTowerStats ? (
             <div
-              className={`flex flex-col gap-1.5 rounded-lg border bg-[#0c1018]/96 p-1.5 sm:p-2 shadow-2xl md:flex-1 md:min-w-0 transition-colors ${
+              data-testid="hero-inspector-panel"
+              className={`flex flex-col gap-1 rounded-lg border bg-[#0c1018]/96 p-1.5 sm:p-2 shadow-2xl [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 xl:flex-1 xl:min-w-0 transition-colors ${
                 selectedTowerJustLeveled
                   ? 'border-amber-300 ring-1 ring-amber-400/60'
                   : 'border-amber-400/50'
               }`}
             >
+              {/* Compact Tab Switcher for Mobile/Tablet (< xl) so Hero Inspector stays minimal */}
+              <div className="xl:hidden flex items-center gap-1 border-b border-slate-800/80 pb-1">
+                {([
+                  { id: 'overview', label: 'Hero & Ult' },
+                  { id: 'armory', label: `Armory (${selectedTower.items.length}/2)` },
+                  { id: 'priority', label: `Target: ${selectedTower.targetPriority}` },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`inspector-tab-${tab.id}`}
+                    onClick={() => setInspectorTab(tab.id)}
+                    className={`rounded px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                      inspectorTab === tab.id
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={onCloseTowerInspector}
+                  aria-label="Close hero inspector"
+                  className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
               {/* Row 1: Hero Visuals, Identity, Live Stats, XP Progress, Upgrade & Dismiss */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex flex-col gap-1.5 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full xl:w-auto xl:flex-1">
                   <button
                     type="button"
                     onClick={onCloseTowerInspector}
                     aria-label="Back to hero summon bar"
                     title="Back to Hero Cards [Esc]"
-                    className="inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-amber-400/60 hover:text-white cursor-pointer"
+                    className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-amber-400/60 hover:text-white cursor-pointer"
                   >
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                   </button>
 
                   {/* Portrait + Live-Tier Animated Sprite + Level-Up Sparkle Overlay */}
@@ -1141,7 +1415,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         src={customPortraits[selectedTower.heroId] ?? selectedTowerHero.portraitSrc}
                         alt={selectedTowerHero.name}
                         referrerPolicy="no-referrer"
-                        className={`h-10 w-14 sm:h-11 sm:w-16 rounded-md border object-cover object-top ${
+                        className={`h-8 w-11 sm:h-10 sm:w-14 xl:h-11 xl:w-16 rounded-md border object-cover object-top ${
                           selectedTowerJustLeveled
                             ? 'border-amber-300 ring-2 ring-amber-400/70'
                             : 'border-amber-400/50'
@@ -1174,14 +1448,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       )}
                     </div>
                     <div
-                      className="hidden sm:flex h-11 w-10 items-center justify-center rounded-md border border-slate-700/80 bg-[#111722]"
+                      className="hidden sm:flex h-10 w-9 xl:h-11 xl:w-10 items-center justify-center rounded-md border border-slate-700/80 bg-[#111722]"
                       title={`${selectedTowerHero.title} Tier ${selectedTower.level} Sprite`}
                     >
                       <HeroSpriteIcon
                         heroId={selectedTower.heroId}
                         level={selectedTower.level}
                         alt={`${selectedTowerHero.name} Lv${selectedTower.level}`}
-                        className="h-9 w-9"
+                        className="h-8 w-8 xl:h-9 xl:w-9"
                       />
                     </div>
                   </div>
@@ -1266,7 +1540,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       </span>
                     </div>
 
-                    {/* Hero Combat XP Progress Bar */}
+                    {/* Hero Combat XP Progress Bar (hidden on compact secondary tabs to keep inspector tight) */}
                     <div
                       data-testid="hero-xp-bar"
                       aria-label={
@@ -1275,14 +1549,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           : 'Hero at maximum Level 3'
                       }
                       title={`${selectedTowerHero.abilityHint} — Heroes gain XP from kills and auto-level at 140 / 320 XP`}
-                      className="mt-1 flex items-center gap-2 max-w-xl"
+                      className={`${inspectorTab === 'overview' ? 'flex' : 'hidden xl:flex'} mt-0.5 sm:mt-1 items-center gap-2 max-w-xl`}
                     >
                       <span className="font-mono-num text-[9px] sm:text-[10px] font-semibold text-amber-200/95 whitespace-nowrap shrink-0">
                         {selectedTowerNextXp > 0
                           ? `XP ${selectedTower.xp}/${selectedTowerNextXp}`
                           : 'MAX LV3'}
                       </span>
-                      <div className="relative h-1.5 w-24 sm:w-28 shrink-0 overflow-hidden rounded-sm bg-slate-800/95">
+                      <div className="relative h-1.5 w-20 sm:w-28 shrink-0 overflow-hidden rounded-sm bg-slate-800/95">
                         <div
                           className={`h-full transition-[width] duration-300 ease-out ${
                             selectedTowerJustLeveled
@@ -1302,7 +1576,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 </div>
 
                 {/* Ultimate + Upgrade + Paragon + Relocate + Dismiss + Close */}
-                <div className="flex flex-wrap items-center gap-1 shrink-0">
+                <div className={`${inspectorTab === 'overview' ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-1 w-full xl:w-auto shrink-0`}>
                   {(() => {
                     const ult = HERO_ULTIMATES[selectedTower.heroId];
                     const onCd = selectedTower.ultCooldown > 0;
@@ -1314,7 +1588,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           disabled={onCd || selectedTower.disabledTimer > 0}
                           onClick={() => onCastUltimate(selectedTower.id)}
                           title={`${ult.name} [U]: ${ult.shortEffect}`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-l-md border px-2 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                          className="inline-flex min-h-[30px] xl:min-h-[34px] items-center gap-1 rounded-l-md border px-1.5 xl:px-2 text-[10px] xl:text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                           style={{
                             borderColor: `${ult.accentColor}88`,
                             backgroundColor: onCd ? '#0f172a' : `${ult.accentColor}26`,
@@ -1323,8 +1597,9 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         >
                           <Zap className="h-3 w-3" aria-hidden="true" />
                           <span>
-                            {onCd ? `${selectedTower.ultCooldown.toFixed(1)}s` : `${ult.name} [U]`}
+                            {onCd ? `${selectedTower.ultCooldown.toFixed(1)}s` : `${ult.name}`}
                           </span>
+                          <span className="hidden xl:inline">[U]</span>
                         </button>
                         <button
                           type="button"
@@ -1332,7 +1607,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           aria-pressed={selectedTower.ultAutoCast}
                           onClick={() => onToggleUltAutoCast(selectedTower.id)}
                           title="Toggle automatic casting of this Hero's Ultimate when creeps are in range"
-                          className={`inline-flex min-h-[34px] items-center rounded-r-md border border-l-0 px-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                          className={`inline-flex min-h-[30px] xl:min-h-[34px] items-center rounded-r-md border border-l-0 px-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
                             selectedTower.ultAutoCast
                               ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
                               : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
@@ -1355,7 +1630,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           ? `Ascend to Level ${selectedTower.level + 1}: +${nextLevelStats.damage - selectedTowerStats.damage} DMG, +${nextLevelDpsDelta} DPS, +${(nextLevelStats.range - selectedTowerStats.range).toFixed(2)} RNG`
                           : undefined
                       }
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-amber-500 px-2.5 text-[11px] font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      className="inline-flex min-h-[30px] xl:min-h-[34px] items-center gap-1 rounded-md bg-amber-500 px-2 xl:px-2.5 text-[10px] xl:text-[11px] font-bold text-slate-950 transition-colors hover:bg-amber-400 disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <span>Lv{selectedTower.level + 1}</span>
                       {nextLevelDpsDelta > 0 && (
@@ -1376,7 +1651,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           ? `Cosmic Paragon Fusion (${PARAGON_COST}g): Sacrifices 2 nearest Lv3 Heroes for +140% DMG, +45% Spd, +0.9 Rng & True Sight`
                           : `Requires 2 other deployed Lv3 Heroes to sacrifice (${PARAGON_COST}g)`
                       }
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-fuchsia-400/70 bg-fuchsia-600/25 px-2 text-[11px] font-bold text-fuchsia-200 transition-colors hover:bg-fuchsia-600/35 disabled:opacity-40 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                      className="inline-flex min-h-[30px] xl:min-h-[34px] items-center gap-1 rounded-md border border-fuchsia-400/70 bg-fuchsia-600/25 px-2 text-[10px] xl:text-[11px] font-bold text-fuchsia-200 transition-colors hover:bg-fuchsia-600/35 disabled:opacity-40 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
                     >
                       <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Paragon {PARAGON_COST}g</span>
@@ -1389,7 +1664,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     disabled={!canAfford(hud.gold, HERO_RELOCATE_COST)}
                     onClick={() => onBeginRelocateTower(selectedTower.id)}
                     title={`Relocate this hero to another open Stone Pad (${HERO_RELOCATE_COST}g)`}
-                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    className={`inline-flex min-h-[30px] xl:min-h-[34px] items-center gap-1 rounded-md border px-1.5 xl:px-2 text-[10px] xl:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       hud.relocatingTowerId === selectedTower.id
                         ? 'border-sky-400 bg-sky-500/25 text-sky-200'
                         : 'border-slate-700 bg-slate-900 text-sky-200 hover:border-sky-400/60'
@@ -1409,7 +1684,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         ? `Dismiss hero and refund ${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items)} gold`
                         : `Selling is locked in ${activeMode.name}`
                     }
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2 text-[11px] font-semibold text-red-200 transition-colors hover:bg-red-900/70 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[30px] xl:min-h-[34px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-1.5 xl:px-2 text-[10px] xl:text-[11px] font-semibold text-red-200 transition-colors hover:bg-red-900/70 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
                     {!activeMode.allowSelling && (
                       <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -1424,8 +1699,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   <button
                     type="button"
                     onClick={onCloseTowerInspector}
-                    aria-label="Close hero inspector"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 cursor-pointer"
+                    aria-label="Close hero inspector desktop"
+                    className="hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 cursor-pointer"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -1434,7 +1709,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
               {/* Branching Lv2 & Lv3 Talents Strip */}
               {selectedTower.level >= 2 && (
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-1 text-[10px]">
+                <div className={`${inspectorTab === 'overview' ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-1 text-[10px]`}>
                   {(() => {
                     const tree = HERO_TALENT_TREES[selectedTower.heroId];
                     return (
@@ -1496,11 +1771,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               )}
 
               {/* Row 2: Targeting Priority + 2-Slot Inventory + Mythic Forge, then Armory Item Shop */}
-              <div className="flex flex-col gap-1 border-t border-slate-800/90 pt-1">
+              <div className={`${inspectorTab !== 'overview' ? 'flex' : 'hidden xl:flex'} flex-col gap-1 border-t border-slate-800/90 pt-1`}>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   {/* Target Priority Segmented Control */}
                   <div
-                    className="flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#080b12] p-0.5 shrink-0"
+                    className={`${inspectorTab === 'priority' ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-0.5 rounded-md border border-slate-800 bg-[#080b12] p-0.5 shrink-0`}
                     role="group"
                     aria-label="Hero targeting priority [T]"
                   >
@@ -1527,7 +1802,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   </div>
 
                   {/* Equipped 2-Slot Inventory with Transfer & Sell + Mythic Forge */}
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className={`${inspectorTab === 'armory' ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-1`}>
                     <span className="font-mono-num text-[10px] font-semibold text-slate-400">
                       {selectedTower.items.length}/2
                     </span>
@@ -1604,8 +1879,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   </div>
                 </div>
 
-                {/* Armory Item Shop */}
-                <div className="flex flex-wrap items-center gap-1">
+                {/* Armory Item Shop (Horizontally scrollable on narrow mobile to keep height minimal) */}
+                <div className={`${inspectorTab === 'armory' ? 'flex' : 'hidden xl:flex'} overflow-x-auto sm:flex-wrap items-center gap-1 pb-0.5 sm:pb-0`}>
                   {ITEM_LIST.map((item) => {
                     const disabled =
                       selectedTower.items.length >= 2 || !canAfford(hud.gold, item.cost);
@@ -1635,10 +1910,44 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </div>
           ) : (
             <div className="relative flex-1 min-w-0">
-              {/* Floating Dota 2 Hero Deployment Preview Strip (appears above cards while placing) */}
+              {/* Mobile/Tablet (< xl) Compact Single-Line Placement Strip (overlap-proof) */}
               {selectedBuildHeroDef && (
-                <div className="pointer-events-none hidden sm:flex items-center justify-between gap-3 absolute bottom-full left-0 right-0 mb-1.5 rounded-md border border-amber-400/40 bg-[#0c1018]/94 px-3 py-1.5 shadow-xl">
-                  <div className="flex items-center gap-2 min-w-0">
+                <div className="xl:hidden flex items-center justify-between gap-2 absolute bottom-full left-0 right-0 mb-0.5 rounded-md border border-amber-400/40 bg-[#0c1018]/94 px-2 py-0.5 shadow-lg">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <HeroSpriteIcon
+                      heroId={selectedBuildHeroDef.id}
+                      level={1}
+                      alt={selectedBuildHeroDef.name}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span className="font-display text-[10px] font-bold text-amber-200 truncate">
+                      {SHORT_HERO_LABELS[selectedBuildHeroDef.id]}
+                    </span>
+                    <span className="font-mono-num text-[10px] font-bold text-amber-300 whitespace-nowrap">
+                      {selectedBuildHeroDef.cost}g
+                    </span>
+                    <span className="font-mono-num text-[10px] text-emerald-300 whitespace-nowrap">
+                      · DPS {selectedBuildHeroDps}
+                    </span>
+                    <span className="hidden sm:inline text-[10px] text-slate-400 truncate">
+                      · Tap Stone Pad
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectBuildHero(null)}
+                    aria-label="Cancel hero placement"
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+                  >
+                    <X className="h-2.5 w-2.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {/* Desktop (>= xl) Floating Dota 2 Hero Deployment Preview Strip */}
+              {selectedBuildHeroDef && (
+                <div className="pointer-events-none hidden xl:flex items-center justify-between gap-3 absolute bottom-full left-0 right-0 mb-1.5 rounded-md border border-amber-400/40 bg-[#0c1018]/94 px-3 py-1.5 shadow-xl">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <HeroSpriteIcon
                       heroId={selectedBuildHeroDef.id}
                       level={1}
@@ -1657,7 +1966,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     >
                       {selectedBuildHeroDef.attackType} ({selectedBuildHeroDef.dotaAttackRange})
                     </span>
-                    <span className="text-[11px] text-slate-300 truncate">
+                    <span className="text-[11px] text-slate-300 truncate min-w-0">
                       {selectedBuildHeroDef.role} — {selectedBuildHeroDef.abilityHint}
                     </span>
                   </div>
@@ -1673,8 +1982,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 </div>
               )}
 
-              {/* Responsive 5x2 Grid (Desktop/Mobile) & Single-Row Scroll (Short Landscape) for 10 Dota 2 Heroes */}
-              <div className="grid grid-cols-5 gap-1 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-1 shadow-xl [@media(max-height:520px)]:flex [@media(max-height:520px)]:overflow-x-auto">
+              {/* Compact 1-Row Hero Rail (< xl mobile/tablet) & 5x2 Roster Grid (xl: desktop) */}
+              <div className="flex overflow-x-auto gap-1 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-0.5 sm:p-1 shadow-xl xl:grid xl:grid-cols-5 xl:overflow-visible">
                 {HERO_LIST.map((hero) => {
                   const active = hud.selectedBuildHero === hero.id;
                   const affordable = canAfford(hud.gold, hero.cost);
@@ -1691,21 +2000,21 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           : `${hero.name} (${hero.title}) · ${hero.attackType.toUpperCase()} (${hero.dotaAttackRange}) — ${hero.abilityHint} · DMG ${hero.damage} · SPD ${hero.attackRate}/s · RNG ${hero.range}`
                       }
                       aria-label={`Select ${hero.name} (${hero.title}, ${hero.attackType}, ${hero.role}), costs ${hero.cost} gold, key ${hero.hotkey}`}
-                      className={`group relative flex min-h-[46px] sm:min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-md border px-1 py-0.5 text-center transition-colors cursor-pointer overflow-hidden sm:flex-row sm:justify-start sm:gap-1.5 sm:px-1.5 sm:py-1 sm:text-left [@media(max-height:520px)]:min-w-[114px] [@media(max-height:520px)]:shrink-0 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:text-left ${
+                      className={`group relative flex h-[38px] sm:h-[40px] xl:h-auto xl:min-h-[42px] w-[86px] sm:w-[90px] lg:w-auto lg:min-w-0 shrink-0 lg:shrink lg:flex-1 xl:flex-initial flex-row items-center justify-start gap-1.5 rounded-md border px-1.5 py-0.5 xl:py-1 text-left transition-colors cursor-pointer overflow-hidden ${
                         active
                           ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50'
                           : 'border-slate-700/80 bg-slate-900/85 hover:border-slate-500 hover:bg-slate-800/85'
                       } ${!affordable || supplyCapped ? 'opacity-55' : ''}`}
                     >
                       {/* Portrait + Animated Battlefield Sprite Badge */}
-                      <div className="relative h-6 w-9 sm:h-8 sm:w-12 shrink-0 overflow-hidden rounded border border-slate-700 bg-slate-950">
+                      <div className="relative h-7 w-7 sm:h-7 sm:w-8 xl:h-8 xl:w-12 shrink-0 overflow-hidden rounded border border-slate-700 bg-slate-950">
                         <img
                           src={portrait}
                           alt={hero.name}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover object-top"
                         />
-                        <div className="hidden sm:block absolute top-0 left-0 rounded-br bg-[#090d14]/85 p-[1px]">
+                        <div className="hidden xl:block absolute top-0 left-0 rounded-br bg-[#090d14]/85 p-[1px]">
                           <HeroSpriteIcon
                             heroId={hero.id}
                             level={1}
@@ -1713,16 +2022,16 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                             className="h-3 w-3"
                           />
                         </div>
-                        <span className="absolute bottom-0 right-0 bg-black/85 px-0.5 font-mono-num text-[8px] font-bold text-slate-200 leading-tight">
+                        <span className="hidden sm:inline absolute bottom-0 right-0 bg-black/85 px-0.5 font-mono-num text-[8px] font-bold text-slate-200 leading-tight">
                           {hero.hotkey}
                         </span>
                       </div>
 
                       {/* Hero Name, Role & Cost */}
-                      <div className="min-w-0 w-full sm:w-auto sm:flex-1 leading-tight">
-                        <div className="truncate text-[9px] sm:text-[11px] font-bold text-slate-100">
-                          <span className="lg:hidden">{SHORT_HERO_LABELS[hero.id]}</span>
-                          <span className="hidden lg:inline">{hero.name}</span>
+                      <div className="min-w-0 flex-1 leading-tight">
+                        <div className="truncate text-[10px] xl:text-[11px] font-bold text-slate-100">
+                          <span className="xl:hidden">{SHORT_HERO_LABELS[hero.id]}</span>
+                          <span className="hidden xl:inline">{hero.name}</span>
                         </div>
                         <div className="hidden xl:flex items-center gap-1 truncate text-[9px] text-slate-400">
                           <span
@@ -1734,8 +2043,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           </span>
                           <span className="truncate">· {hero.role}</span>
                         </div>
-                        <div className="flex items-center justify-center sm:justify-between gap-1 font-mono-num">
-                          <span className="text-[9px] sm:text-[10px] font-bold text-amber-300">
+                        <div className="flex items-center justify-between gap-1 font-mono-num">
+                          <span className="text-[9px] xl:text-[10px] font-bold text-amber-300">
                             {hero.cost}g
                           </span>
                           <span className="hidden xl:inline text-[9px] text-slate-300">
@@ -1758,9 +2067,9 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </div>
           )}
 
-          {/* Right Slot: Dota Ability Bar + Next Wave Enemy Preview + Wave CTA */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-1.5 shadow-xl md:shrink-0 md:self-end">
-            <div className="grid grid-cols-4 sm:flex items-center gap-1 w-full sm:w-auto">
+          {/* Right Slot: Compact Single-Row Dota Spells + Next Wave Preview + Wave CTA */}
+          <div className="flex flex-row items-center justify-between gap-1 sm:gap-1.5 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-0.5 sm:p-1 xl:p-1.5 shadow-xl [@media(max-height:520px)]:shrink-0 xl:shrink-0 xl:self-end">
+            <div className="grid grid-cols-4 xl:flex flex-1 xl:flex-initial items-center gap-1 min-w-0">
               {SPELL_LIST.map((spell) => {
                 const cd = hud.spellCooldowns[spell.id];
                 const isTargeting = hud.targetingSpell === spell.id;
@@ -1778,7 +2087,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         : spell.description
                     }
                     aria-label={`${spell.name} [${spell.hotkey}]${spellsLocked ? ', locked in CHIMPS' : cd > 0 ? `, cooldown ${cd}s` : ''}`}
-                    className={`relative flex min-h-[40px] sm:min-h-[54px] sm:min-w-[66px] flex-col justify-center overflow-hidden rounded-md border px-1.5 sm:px-2 py-1 text-left transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                    className={`relative flex h-[34px] sm:h-[36px] xl:h-[54px] xl:min-w-[66px] flex-col justify-center overflow-hidden rounded-md border px-1 sm:px-1.5 xl:px-2 py-0.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed ${
                       isTargeting
                         ? 'border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50'
                         : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500'
@@ -1789,14 +2098,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       style={{ backgroundColor: spellsLocked ? '#64748b' : spell.accentColor }}
                       aria-hidden="true"
                     />
-                    <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-100 whitespace-nowrap overflow-hidden leading-tight">
-                      <span>{SHORT_SPELL_LABELS[spell.id]}</span>
-                      <span className="font-mono-num text-[9px] text-slate-400">
+                    <div className="flex items-center justify-between gap-0.5 text-[10px] xl:text-[11px] font-bold text-slate-100 whitespace-nowrap overflow-hidden leading-tight">
+                      <span className="truncate">{SHORT_SPELL_LABELS[spell.id]}</span>
+                      <span className="hidden sm:inline font-mono-num text-[9px] text-slate-400">
                         [{spell.hotkey}]
                       </span>
                     </div>
                     <div
-                      className={`mt-0.5 font-mono-num text-[10px] leading-tight ${
+                      className={`mt-0.5 font-mono-num text-[9px] xl:text-[10px] leading-tight whitespace-nowrap ${
                         spellsLocked
                           ? 'text-red-300/90'
                           : isTargeting
@@ -1807,11 +2116,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       }`}
                     >
                       {spellsLocked
-                        ? 'Locked'
+                        ? 'Lock'
                         : cd > 0
-                          ? `${cd.toFixed(1)}s`
+                          ? `${cd.toFixed(0)}s`
                           : isTargeting
-                            ? 'Target'
+                            ? 'Cast'
                             : 'Ready'}
                     </div>
                   </button>
@@ -1819,14 +2128,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               })}
             </div>
 
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {nextWavePreview && (
-                <div className="relative flex-1 sm:flex-initial sm:shrink-0">
+                <div className="relative shrink-0">
                   {waveIntelOpen && (
                     <div
                       role="region"
                       aria-label={`Wave ${nextWavePreview.wave} tactical breakdown`}
-                      className="absolute bottom-full right-0 mb-1.5 w-72 rounded-lg border border-amber-400/45 bg-[#0c1018]/96 p-2.5 text-left shadow-2xl"
+                      className="absolute bottom-full right-0 mb-1.5 w-64 max-w-[calc(100vw-20px)] sm:w-72 rounded-lg border border-amber-400/45 bg-[#0c1018]/96 p-2.5 text-left shadow-2xl"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-100">
                         <span>
@@ -1852,7 +2161,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     aria-expanded={waveIntelOpen}
                     title={`Click for Wave ${nextWavePreview.wave} counter intel: ${nextWavePreview.compositionText}`}
                     aria-label={`Next Wave ${nextWavePreview.wave} enemy preview: ${nextWavePreview.featuredName}, ${nextWavePreview.traitHint}. ${nextWavePreview.compositionText}${interWaveCountdownActive ? `. Spawns in ${countdownSecs} seconds.` : ''}`}
-                    className={`relative flex h-10 sm:h-[54px] w-full sm:w-auto items-center gap-1.5 overflow-hidden rounded-md border px-2 text-left transition-colors cursor-pointer shrink-0 ${
+                    className={`relative flex h-[34px] sm:h-[36px] xl:h-[54px] items-center gap-1 sm:gap-1.5 overflow-hidden rounded-md border px-1.5 sm:px-2 text-left transition-colors cursor-pointer shrink-0 ${
                       nextIsBoss
                         ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300'
                         : interWaveCountdownActive
@@ -1861,7 +2170,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     }`}
                   >
                     <div
-                      className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded border ${
+                      className={`flex h-6 w-6 sm:h-7 sm:w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded border ${
                         nextIsBoss
                           ? 'border-amber-400/50 bg-[#1a130b]'
                           : 'border-slate-700/80 bg-[#0b1018]'
@@ -1870,12 +2179,12 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       <CreepPreviewIcon
                         type={nextWavePreview.featuredType}
                         alt={nextWavePreview.featuredName}
-                        className="h-6 w-6"
+                        className="h-5 w-5 xl:h-6 xl:w-6"
                       />
                     </div>
                     <div className="leading-tight min-w-0">
-                      <div className="flex items-center gap-1.5 font-mono-num text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                        <span>Next W{nextWavePreview.wave}</span>
+                      <div className="flex items-center gap-1 font-mono-num text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                        <span>W{nextWavePreview.wave}</span>
                         {interWaveCountdownActive && (
                           <span
                             data-testid="wave-countdown-timer"
@@ -1888,7 +2197,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         )}
                       </div>
                       <div
-                        className={`text-[11px] font-bold whitespace-nowrap truncate ${
+                        className={`hidden sm:block text-[11px] font-bold whitespace-nowrap truncate ${
                           nextIsBoss ? 'text-amber-300' : 'text-slate-200'
                         }`}
                       >
@@ -1924,10 +2233,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     ? `Send Wave ${hud.wave + 1} early for +${earlySendBonus}g bonus [Space]`
                     : 'Launch next Dire wave [Space]'
                 }
-                className="inline-flex h-10 sm:h-[54px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-md bg-emerald-500 px-3 sm:px-3.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex h-[34px] sm:h-[36px] xl:h-[54px] items-center justify-center gap-1 sm:gap-1.5 rounded-md bg-emerald-500 px-2 sm:px-3 xl:px-3.5 text-[11px] sm:text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
               >
                 {interWaveCountdownActive ? (
-                  <svg viewBox="0 0 16 16" className="h-4 w-4 -rotate-90 shrink-0" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 sm:h-4 sm:w-4 -rotate-90 shrink-0" aria-hidden="true">
                     <circle
                       cx="8"
                       cy="8"
@@ -1949,16 +2258,24 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     />
                   </svg>
                 ) : (
-                  <Play className="h-4 w-4" aria-hidden="true" />
+                  <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                 )}
                 <span>
-                  {hud.waveActive
-                    ? `Creeps: ${hud.creepsRemaining}`
-                    : hud.wave === 0
-                      ? 'Start Wave 1'
-                      : interWaveCountdownActive
-                        ? `Send W${hud.wave + 1}${earlySendBonus > 0 ? ` +${earlySendBonus}g` : ''}`
-                        : `Wave ${hud.wave + 1}`}
+                  {hud.waveActive ? (
+                    <>
+                      <span className="sm:hidden">{hud.creepsRemaining}</span>
+                      <span className="hidden sm:inline">Creeps: {hud.creepsRemaining}</span>
+                    </>
+                  ) : hud.wave === 0 ? (
+                    <>
+                      <span className="sm:hidden">Wave 1</span>
+                      <span className="hidden sm:inline">Start Wave 1</span>
+                    </>
+                  ) : interWaveCountdownActive ? (
+                    `W${hud.wave + 1}${earlySendBonus > 0 ? ` +${earlySendBonus}g` : ''}`
+                  ) : (
+                    `Wave ${hud.wave + 1}`
+                  )}
                 </span>
               </button>
             </div>

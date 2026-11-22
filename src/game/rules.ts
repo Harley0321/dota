@@ -935,18 +935,26 @@ export function computeBoardViewport(
   hudCollapsed = false,
 ): BoardViewport {
   const isShortHeight = height < 520;
-  const isNarrow = width < 768;
+  const isCompactHud = width < 1280;
 
-  const topPad = isShortHeight || isNarrow ? 44 : 74;
+  const topPad = isShortHeight
+    ? 40
+    : isCompactHud
+      ? 46
+      : hudCollapsed
+        ? 46
+        : 74;
   const bottomPad = hudCollapsed
-    ? 14
+    ? 12
     : isShortHeight
       ? 78
-      : isNarrow
-        ? 172
+      : isCompactHud
+        ? width < 640
+          ? 114
+          : 128
         : 146;
-  const sidePad = isNarrow ? 8 : 24;
-  const marginScale = isNarrow || isShortHeight ? 0.97 : 0.93;
+  const sidePad = width < 640 ? 4 : isCompactHud ? 10 : 24;
+  const marginScale = width < 640 ? 0.99 : isCompactHud || isShortHeight ? 0.97 : 0.93;
 
   const availW = Math.max(224, width - sidePad * 2);
   const availH = Math.max(144, height - topPad - bottomPad);
