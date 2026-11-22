@@ -292,14 +292,17 @@ export interface NeutralCampSpot {
   active: boolean;
 }
 
+export type HeroPrimaryAttribute = 'strength' | 'agility' | 'intelligence';
+
 export interface HeroDef {
   id: HeroId;
   name: string;
   title: string;
   role: string;
   hotkey: string;
+  primaryAttribute: HeroPrimaryAttribute;
   attackType: HeroAttackType;
-  dotaAttackRange: number; // Canonical Dota 2 attack range (150 melee, 385-950 ranged)
+  dotaAttackRange: number; // Canonical Dota 2 attack range (150 melee, 365-950 ranged)
   projectileSpeed?: number; // Tiles/sec for ranged projectiles
   cost: number;
   damage: number;

@@ -129,7 +129,7 @@ export const HERO_TALENT_TREES: Record<HeroId, HeroTalentTree> = {
       },
       b: {
         branch: 'b',
-        name: 'Enchanted Totem',
+        name: 'Enchant Totem',
         shortEffect: '+32% DMG · +15% Armor Pierce',
         bonusDamagePct: 0.32,
         bonusArmorPierce: 0.15,
@@ -197,7 +197,7 @@ export const HERO_TALENT_TREES: Record<HeroId, HeroTalentTree> = {
       },
       b: {
         branch: 'b',
-        name: 'Arcane Brilliance',
+        name: 'Arcane Aura',
         shortEffect: '+0.6 Rng · -20% Ult CD',
         bonusRange: 0.6,
         ultCooldownMult: 0.8,
@@ -418,7 +418,7 @@ export const HERO_ULTIMATES: Record<HeroId, HeroUltimateDef> = {
     accentColor: '#7dd3fc',
   },
   phantom_assassin: {
-    name: 'Phantom Flurry',
+    name: 'Phantom Strike',
     cooldown: 12,
     duration: 0,
     shortEffect: '3 instantaneous Coup de Grace strikes on priority target',

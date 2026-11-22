@@ -166,6 +166,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    optimizeDeps: {
+      include: ['workbox-window'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

@@ -10,7 +10,7 @@ function getHeroSpriteUrl(heroId: HeroId, level: 1 | 2 | 3): string | null {
   const cached = heroSpriteUrlCache.get(key);
   if (cached) return cached;
 
-  const size = 64;
+  const size = 80;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -18,15 +18,15 @@ function getHeroSpriteUrl(heroId: HeroId, level: 1 | 2 | 3): string | null {
   if (!ctx) return null;
 
   ctx.save();
-  ctx.translate(size * 0.46, size * 0.5);
-  ctx.rotate(-0.22);
+  ctx.translate(size * 0.5, size * 0.56);
   paintDotaHero(ctx, {
     heroId,
-    u: size * 0.25,
+    u: size * 0.27,
     recoil: 0,
     level,
     timeSec: 0,
     glyphActive: false,
+    aimAngle: 0,
   });
   ctx.restore();
 

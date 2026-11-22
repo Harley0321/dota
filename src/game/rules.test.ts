@@ -38,6 +38,7 @@ import {
 } from './achievements';
 import { buildLevelUpNotes, buildVictoryFanfareNotes, gameAudio } from './audio';
 import { GameEngine, TACTICAL_PING_DURATION_SECONDS } from './engine';
+import { paintDotaHero } from './heroSprites';
 import { resolveMusicTrack } from './music';
 import {
   applyHeroXpGain,
@@ -925,14 +926,14 @@ test('Dota 2 melee vs ranged accuracy: hero ranges, instant melee slashes, and r
   for (const id of rangedIds) {
     const hero = HERO_BY_ID[id];
     assert.equal(hero.attackType, 'ranged', `${hero.name} must be ranged`);
-    assert.ok(hero.dotaAttackRange >= 385, `${hero.name} Dota 2 range >= 385`);
+    assert.ok(hero.dotaAttackRange >= 365, `${hero.name} Dota 2 range >= 365`);
     assert.ok((hero.projectileSpeed ?? 0) > 0, `${hero.name} must define projectileSpeed`);
     assert.ok(hero.range > 2.5, `${hero.name} tile range (${hero.range}) must exceed melee`);
   }
 
-  // Canonical Dota 2 relative range order: Sniper (950) > Drow/Lina/CM/Invoker > Zeus (385) > Melee (150)
+  // Canonical Dota 2 relative range order: Sniper (950) > Drow/Lina/CM/Invoker > Zeus (365) > Melee (150)
   assert.equal(HERO_BY_ID.sniper.dotaAttackRange, 950);
-  assert.equal(HERO_BY_ID.zeus.dotaAttackRange, 385);
+  assert.equal(HERO_BY_ID.zeus.dotaAttackRange, 365);
   assert.ok(HERO_BY_ID.sniper.range > HERO_BY_ID.frost_ranger.range);
   assert.ok(HERO_BY_ID.flame_weaver.range > HERO_BY_ID.zeus.range);
   assert.ok(HERO_BY_ID.zeus.range > HERO_BY_ID.storm_knight.range);
@@ -1736,6 +1737,87 @@ test('Group B: dynamic mazing, paragon ascension fusion, caravans, mercenaries, 
   assert.equal(MAX_CARAVAN_STACKS, 4);
   assert.equal(VANGUARD_COST, 40);
 });
+
+test('canonical Dota 2 hero requirements and upright miniature sprite rendering across all 10 heroes', () => {
+  const expectedSpecs = {
+    storm_knight: { attr: 'strength', type: 'melee', range: 150 },
+    flame_weaver: { attr: 'intelligence', type: 'ranged', range: 670 },
+    frost_ranger: { attr: 'agility', type: 'ranged', range: 625 },
+    earthwarden: { attr: 'strength', type: 'melee', range: 150 },
+    juggernaut: { attr: 'agility', type: 'melee', range: 150 },
+    crystal_maiden: { attr: 'intelligence', type: 'ranged', range: 600 },
+    sniper: { attr: 'agility', type: 'ranged', range: 950 },
+    zeus: { attr: 'intelligence', type: 'ranged', range: 365 },
+    phantom_assassin: { attr: 'agility', type: 'melee', range: 150 },
+    invoker: { attr: 'intelligence', type: 'ranged', range: 600 },
+  } as const;
+
+  for (const [id, spec] of Object.entries(expectedSpecs)) {
+    const hero = HERO_BY_ID[id as keyof typeof HERO_BY_ID];
+    assert.equal(hero.primaryAttribute, spec.attr, `${hero.name} primary attribute`);
+    assert.equal(hero.attackType, spec.type, `${hero.name} attack type`);
+    assert.equal(hero.dotaAttackRange, spec.range, `${hero.name} Liquipedia base range`);
+  }
+
+  assert.equal(HERO_BY_ID.invoker.title, 'Arsenal Magus');
+  assert.ok(HERO_BY_ID.sniper.abilityHint.includes('550 + Take Aim 950'));
+  assert.equal(HERO_ULTIMATES.phantom_assassin.name, 'Phantom Strike');
+  assert.equal(HERO_TALENT_TREES.earthwarden.lv2.b.name, 'Enchant Totem');
+  assert.equal(HERO_TALENT_TREES.crystal_maiden.lv2.b.name, 'Arcane Aura');
+
+  const scaleCalls: Array<[number, number]> = [];
+  const noop = () => {};
+  const fakeCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'round',
+    lineCap: 'round',
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: (sx: number, sy: number) => {
+      scaleCalls.push([sx, sy]);
+    },
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    fillRect: noop,
+    fill: noop,
+    stroke: noop,
+  } as unknown as CanvasRenderingContext2D;
+
+  for (const hero of HERO_LIST) {
+    for (const level of [1, 2, 3] as const) {
+      scaleCalls.length = 0;
+      paintDotaHero(fakeCtx, {
+        heroId: hero.id,
+        u: 20,
+        recoil: 0.4,
+        level,
+        timeSec: 1.25,
+        glyphActive: true,
+        aimAngle: Math.PI, // left-facing must mirror horizontally (-1, 1), never flip Y
+      });
+      assert.ok(
+        scaleCalls.some(([sx, sy]) => sx === -1 && sy === 1),
+        `${hero.name} Lv${level} mirrors horizontally when facing left`,
+      );
+      assert.equal(
+        scaleCalls.some(([, sy]) => sy < 0),
+        false,
+        `${hero.name} Lv${level} must remain upright (never negative Y scale)`,
+      );
+    }
+  }
+});
+
 
 
 

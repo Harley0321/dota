@@ -339,15 +339,16 @@ export function renderBattlefield(
           ctx.setLineDash([]);
 
           ctx.save();
-          ctx.globalAlpha = 0.62;
-          ctx.translate(cx, cy);
+          ctx.globalAlpha = 0.66;
+          ctx.translate(cx, cy - vp.tileSize * 0.04);
           paintDotaHero(ctx, {
             heroId: engine.selectedBuildHero,
-            u: vp.tileSize * 0.39,
+            u: vp.tileSize * 0.4,
             recoil: 0,
             level: 1,
             timeSec,
             glyphActive: false,
+            aimAngle: 0,
           });
           ctx.restore();
         }
@@ -918,7 +919,17 @@ function drawTower(
   // Ornate Radiant rune pedestal beneath the hero
   ctx.beginPath();
   ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
-  ctx.fillStyle = '#0e1726';
+  const pedGrad = ctx.createRadialGradient(
+    cx - radius * 0.18,
+    cy - radius * 0.22,
+    radius * 0.1,
+    cx,
+    cy,
+    radius * 0.92,
+  );
+  pedGrad.addColorStop(0, '#1e2c44');
+  pedGrad.addColorStop(1, '#0b1220');
+  ctx.fillStyle = pedGrad;
   ctx.fill();
   ctx.strokeStyle =
     tower.level === 3
@@ -952,17 +963,17 @@ function drawTower(
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // Full animated Dota 2 hero character sprite (rotates toward target, lunges on attack)
+  // Upright animated miniature Dota 2 hero character (faces target left/right, aims weapon, lunges on attack)
   ctx.save();
-  ctx.translate(rx, ry);
-  ctx.rotate(tower.angle);
+  ctx.translate(rx, ry - vp.tileSize * 0.04);
   paintDotaHero(ctx, {
     heroId: tower.heroId,
-    u: vp.tileSize * 0.39,
+    u: vp.tileSize * 0.4,
     recoil: tower.recoil,
     level: tower.level,
     timeSec,
     glyphActive,
+    aimAngle: tower.angle,
   });
   ctx.restore();
 

@@ -75,6 +75,7 @@ import {
 } from '../game/rules';
 import type {
   HeroId,
+  HeroPrimaryAttribute,
   HudSnapshot,
   ItemId,
   MercenarySendId,
@@ -160,6 +161,15 @@ const SHORT_HERO_LABELS: Record<HeroId, string> = {
   zeus: 'Zeus',
   phantom_assassin: 'PA',
   invoker: 'Invoker',
+};
+
+const PRIMARY_ATTR_META: Record<
+  HeroPrimaryAttribute,
+  { short: string; label: string; colorClass: string }
+> = {
+  strength: { short: 'STR', label: 'Strength', colorClass: 'text-rose-400' },
+  agility: { short: 'AGI', label: 'Agility', colorClass: 'text-emerald-400' },
+  intelligence: { short: 'INT', label: 'Intelligence', colorClass: 'text-sky-400' },
 };
 
 const TARGET_PRIORITY_OPTIONS: Array<{ id: TargetPriority; label: string; hint: string }> = [
@@ -1242,12 +1252,23 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               aria-label={`${hud.recentLevelUp.heroName} leveled up to Level ${hud.recentLevelUp.newLevel}. Click to inspect hero.`}
               className="pointer-events-auto animate-level-up-pop flex items-center gap-2 rounded-md border border-amber-300/75 bg-[#161209]/95 px-2.5 py-1 text-left shadow-lg transition-colors hover:border-amber-200 hover:bg-[#1e170a] cursor-pointer"
             >
-              <img
-                src={customPortraits[hud.recentLevelUp.heroId] ?? recentLevelUpHero.portraitSrc}
-                alt={hud.recentLevelUp.heroName}
-                referrerPolicy="no-referrer"
-                className="h-6 w-9 rounded border border-amber-300/70 object-cover object-top shrink-0"
-              />
+              {customPortraits[hud.recentLevelUp.heroId] ? (
+                <img
+                  src={customPortraits[hud.recentLevelUp.heroId]}
+                  alt={hud.recentLevelUp.heroName}
+                  referrerPolicy="no-referrer"
+                  className="h-6 w-9 rounded border border-amber-300/70 object-cover object-top shrink-0"
+                />
+              ) : (
+                <div className="flex h-7 w-7 items-center justify-center rounded border border-amber-300/60 bg-[#0d1526] shrink-0">
+                  <HeroSpriteIcon
+                    heroId={hud.recentLevelUp.heroId}
+                    level={hud.recentLevelUp.newLevel}
+                    alt={hud.recentLevelUp.heroName}
+                    className="h-6 w-6"
+                  />
+                </div>
+              )}
               <span className="flex items-center gap-1 text-[11px] font-bold text-amber-200 whitespace-nowrap">
                 <Sparkles className="h-3.5 w-3.5 text-amber-300 animate-level-sparkle shrink-0" aria-hidden="true" />
                 <span className="font-display text-amber-300">{hud.recentLevelUp.heroName}</span>
@@ -1416,25 +1437,37 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                   </button>
 
-                  {/* Portrait + Live-Tier Animated Sprite + Level-Up Sparkle Overlay */}
+                  {/* Mini Dota 2 Hero Pedestal Avatar (or Custom Forge Portrait + Live Sprite) */}
                   <div className="relative flex items-center gap-1 shrink-0">
-                    <div className="relative">
-                      <img
-                        src={customPortraits[selectedTower.heroId] ?? selectedTowerHero.portraitSrc}
-                        alt={selectedTowerHero.name}
-                        referrerPolicy="no-referrer"
-                        className={`h-8 w-11 sm:h-10 sm:w-14 xl:h-11 xl:w-16 rounded-md border object-cover object-top ${
-                          selectedTowerJustLeveled
-                            ? 'border-amber-300 ring-2 ring-amber-400/70'
-                            : 'border-amber-400/50'
-                        }`}
-                      />
+                    <div
+                      className={`relative flex h-9 w-9 sm:h-10 sm:w-10 xl:h-11 xl:w-11 items-center justify-center overflow-hidden rounded-md border bg-[#0d1526] ${
+                        selectedTowerJustLeveled
+                          ? 'border-amber-300 ring-2 ring-amber-400/70'
+                          : 'border-amber-400/50'
+                      }`}
+                      title={`${selectedTowerHero.name} · ${PRIMARY_ATTR_META[selectedTowerHero.primaryAttribute].label} Hero (Lv${selectedTower.level})`}
+                    >
+                      {customPortraits[selectedTower.heroId] ? (
+                        <img
+                          src={customPortraits[selectedTower.heroId]}
+                          alt={selectedTowerHero.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover object-top"
+                        />
+                      ) : (
+                        <HeroSpriteIcon
+                          heroId={selectedTower.heroId}
+                          level={selectedTower.level}
+                          alt={`${selectedTowerHero.name} Lv${selectedTower.level}`}
+                          className="h-8 w-8 sm:h-9 sm:w-9 xl:h-10 xl:w-10"
+                        />
+                      )}
                       {selectedTowerJustLeveled && (
                         <>
                           <svg
                             viewBox="0 0 16 16"
                             aria-hidden="true"
-                            className="animate-level-sparkle pointer-events-none absolute -top-1.5 -right-1.5 h-4 w-4 text-amber-300 drop-shadow"
+                            className="animate-level-sparkle pointer-events-none absolute -top-1 -right-1 h-3.5 w-3.5 text-amber-300 drop-shadow"
                           >
                             <path
                               fill="currentColor"
@@ -1445,7 +1478,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                             viewBox="0 0 16 16"
                             aria-hidden="true"
                             style={{ animationDelay: '0.35s' }}
-                            className="animate-level-sparkle pointer-events-none absolute -bottom-1 -left-1.5 h-3 w-3 text-yellow-100 drop-shadow"
+                            className="animate-level-sparkle pointer-events-none absolute -bottom-1 -left-1 h-3 w-3 text-yellow-100 drop-shadow"
                           >
                             <path
                               fill="currentColor"
@@ -1455,17 +1488,19 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         </>
                       )}
                     </div>
-                    <div
-                      className="hidden sm:flex h-10 w-9 xl:h-11 xl:w-10 items-center justify-center rounded-md border border-slate-700/80 bg-[#111722]"
-                      title={`${selectedTowerHero.title} Tier ${selectedTower.level} Sprite`}
-                    >
-                      <HeroSpriteIcon
-                        heroId={selectedTower.heroId}
-                        level={selectedTower.level}
-                        alt={`${selectedTowerHero.name} Lv${selectedTower.level}`}
-                        className="h-8 w-8 xl:h-9 xl:w-9"
-                      />
-                    </div>
+                    {customPortraits[selectedTower.heroId] && (
+                      <div
+                        className="hidden sm:flex h-10 w-9 xl:h-11 xl:w-10 items-center justify-center rounded-md border border-slate-700/80 bg-[#111722]"
+                        title={`${selectedTowerHero.title} Tier ${selectedTower.level} Sprite`}
+                      >
+                        <HeroSpriteIcon
+                          heroId={selectedTower.heroId}
+                          level={selectedTower.level}
+                          alt={`${selectedTowerHero.name} Lv${selectedTower.level}`}
+                          className="h-8 w-8 xl:h-9 xl:w-9"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Hero Identity, Live Combat Telemetry & XP Progression Bar */}
@@ -1521,13 +1556,20 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-num text-[10px] sm:text-[11px] text-slate-300">
                       <span
+                        className={`font-bold uppercase ${PRIMARY_ATTR_META[selectedTowerHero.primaryAttribute].colorClass}`}
+                        title={`Primary Attribute: ${PRIMARY_ATTR_META[selectedTowerHero.primaryAttribute].label}`}
+                      >
+                        {PRIMARY_ATTR_META[selectedTowerHero.primaryAttribute].short}
+                      </span>
+                      <span
                         className={`font-bold uppercase ${
                           selectedTowerHero.attackType === 'melee'
                             ? 'text-rose-300'
                             : 'text-sky-300'
                         }`}
+                        title={`Canonical Dota 2 attack range: ${selectedTowerHero.dotaAttackRange}`}
                       >
-                        {selectedTowerHero.attackType}
+                        {selectedTowerHero.attackType} ({selectedTowerHero.dotaAttackRange})
                       </span>
                       {selectedTower.disabledTimer > 0 && (
                         <span className="font-bold uppercase text-red-400">
@@ -1966,13 +2008,18 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       {selectedBuildHeroDef.name} · {selectedBuildHeroDef.title}
                     </span>
                     <span
+                      className={`font-mono-num text-[10px] font-bold uppercase whitespace-nowrap ${PRIMARY_ATTR_META[selectedBuildHeroDef.primaryAttribute].colorClass}`}
+                    >
+                      {PRIMARY_ATTR_META[selectedBuildHeroDef.primaryAttribute].short}
+                    </span>
+                    <span
                       className={`font-mono-num text-[10px] font-bold uppercase whitespace-nowrap ${
                         selectedBuildHeroDef.attackType === 'melee'
                           ? 'text-rose-300'
                           : 'text-sky-300'
                       }`}
                     >
-                      {selectedBuildHeroDef.attackType} ({selectedBuildHeroDef.dotaAttackRange})
+                      · {selectedBuildHeroDef.attackType} ({selectedBuildHeroDef.dotaAttackRange})
                     </span>
                     <span className="text-[11px] text-slate-300 truncate min-w-0">
                       {selectedBuildHeroDef.role} — {selectedBuildHeroDef.abilityHint}
@@ -1995,7 +2042,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 {HERO_LIST.map((hero) => {
                   const active = hud.selectedBuildHero === hero.id;
                   const affordable = canAfford(hud.gold, hero.cost);
-                  const portrait = customPortraits[hero.id] ?? hero.portraitSrc;
+                  const customPortrait = customPortraits[hero.id];
+                  const attrMeta = PRIMARY_ATTR_META[hero.primaryAttribute];
 
                   return (
                     <button
@@ -2005,49 +2053,63 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       title={
                         supplyCapped
                           ? `${activeMode.shortName} Supply Cap reached (${hud.towersCount}/${hud.maxTowers}) — upgrade existing heroes!`
-                          : `${hero.name} (${hero.title}) · ${hero.attackType.toUpperCase()} (${hero.dotaAttackRange}) — ${hero.abilityHint} · DMG ${hero.damage} · SPD ${hero.attackRate}/s · RNG ${hero.range}`
+                          : `${hero.name} (${hero.title}) · ${attrMeta.label} · ${hero.attackType.toUpperCase()} (${hero.dotaAttackRange}) — ${hero.abilityHint} · DMG ${hero.damage} · SPD ${hero.attackRate}/s · RNG ${hero.range}`
                       }
-                      aria-label={`Select ${hero.name} (${hero.title}, ${hero.attackType}, ${hero.role}), costs ${hero.cost} gold, key ${hero.hotkey}`}
-                      className={`group relative flex h-[38px] sm:h-[40px] xl:h-auto xl:min-h-[42px] w-[86px] sm:w-[90px] lg:w-auto lg:min-w-0 shrink-0 lg:shrink lg:flex-1 xl:flex-initial flex-row items-center justify-start gap-1.5 rounded-md border px-1.5 py-0.5 xl:py-1 text-left transition-colors cursor-pointer overflow-hidden ${
+                      aria-label={`Select ${hero.name} (${hero.title}, ${attrMeta.label}, ${hero.attackType}, ${hero.role}), costs ${hero.cost} gold, key ${hero.hotkey}`}
+                      className={`group relative flex h-[38px] sm:h-[40px] xl:h-auto xl:min-h-[44px] w-[88px] sm:w-[94px] lg:w-auto lg:min-w-0 shrink-0 lg:shrink lg:flex-1 xl:flex-initial flex-row items-center justify-start gap-1.5 rounded-md border px-1.5 py-0.5 xl:py-1 text-left transition-colors cursor-pointer overflow-hidden ${
                         active
                           ? 'border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50'
                           : 'border-slate-700/80 bg-slate-900/85 hover:border-slate-500 hover:bg-slate-800/85'
                       } ${!affordable || supplyCapped ? 'opacity-55' : ''}`}
                     >
-                      {/* Portrait + Animated Battlefield Sprite Badge */}
-                      <div className="relative h-7 w-7 sm:h-7 sm:w-8 xl:h-8 xl:w-12 shrink-0 overflow-hidden rounded border border-slate-700 bg-slate-950">
-                        <img
-                          src={portrait}
-                          alt={hero.name}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-top"
-                        />
-                        <div className="hidden xl:block absolute top-0 left-0 rounded-br bg-[#090d14]/85 p-[1px]">
+                      {/* Miniature Dota 2 Hero Pedestal Icon (or Custom Forge Portrait + Sprite Badge) */}
+                      <div className="relative flex h-7 w-7 sm:h-8 sm:w-8 xl:h-9 xl:w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-slate-700/90 bg-[#0d1526]">
+                        {customPortrait ? (
+                          <>
+                            <img
+                              src={customPortrait}
+                              alt={hero.name}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover object-top"
+                            />
+                            <div className="hidden xl:block absolute top-0 left-0 rounded-br bg-[#090d14]/85 p-[1px]">
+                              <HeroSpriteIcon
+                                heroId={hero.id}
+                                level={1}
+                                alt=""
+                                className="h-3.5 w-3.5"
+                              />
+                            </div>
+                          </>
+                        ) : (
                           <HeroSpriteIcon
                             heroId={hero.id}
                             level={1}
-                            alt=""
-                            className="h-3 w-3"
+                            alt={hero.name}
+                            className="h-7 w-7 sm:h-7 sm:w-7 xl:h-8 xl:w-8 transition-transform duration-150 group-hover:scale-110"
                           />
-                        </div>
+                        )}
                         <span className="hidden sm:inline absolute bottom-0 right-0 bg-black/85 px-0.5 font-mono-num text-[8px] font-bold text-slate-200 leading-tight">
                           {hero.hotkey}
                         </span>
                       </div>
 
-                      {/* Hero Name, Role & Cost */}
+                      {/* Hero Name, Attribute, Role & Cost */}
                       <div className="min-w-0 flex-1 leading-tight">
                         <div className="truncate text-[10px] xl:text-[11px] font-bold text-slate-100">
                           <span className="xl:hidden">{SHORT_HERO_LABELS[hero.id]}</span>
                           <span className="hidden xl:inline">{hero.name}</span>
                         </div>
                         <div className="hidden xl:flex items-center gap-1 truncate text-[9px] text-slate-400">
+                          <span className={`font-mono-num font-bold uppercase ${attrMeta.colorClass}`}>
+                            {attrMeta.short}
+                          </span>
                           <span
                             className={`font-mono-num font-bold uppercase ${
                               hero.attackType === 'melee' ? 'text-rose-300/90' : 'text-sky-300/90'
                             }`}
                           >
-                            {hero.attackType === 'melee' ? 'ML' : 'RNG'}
+                            · {hero.attackType === 'melee' ? 'ML' : 'RNG'}
                           </span>
                           <span className="truncate">· {hero.role}</span>
                         </div>
