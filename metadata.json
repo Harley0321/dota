@@ -1,0 +1,6 @@
+{
+  "name": "Dota Defense TD",
+  "description": "Epic Dota 2 themed Tower Defense game with iconic heroes, spells, item builds, waves of creeps, and an Arcane Forge image studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
