@@ -461,8 +461,9 @@ export default function App() {
 
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      width = window.innerWidth;
-      height = window.innerHeight;
+      const parent = canvas.parentElement;
+      width = Math.max(1, Math.round(parent?.clientWidth || window.innerWidth));
+      height = Math.max(1, Math.round(parent?.clientHeight || window.innerHeight));
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -483,6 +484,12 @@ export default function App() {
     resizeCanvas();
     const ro = new ResizeObserver(resizeCanvas);
     ro.observe(document.documentElement);
+    if (canvas.parentElement) {
+      ro.observe(canvas.parentElement);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('orientationchange', resizeCanvas);
+    window.visualViewport?.addEventListener('resize', resizeCanvas);
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -546,6 +553,9 @@ export default function App() {
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      window.removeEventListener('resize', resizeCanvas);
+      window.removeEventListener('orientationchange', resizeCanvas);
+      window.visualViewport?.removeEventListener('resize', resizeCanvas);
     };
   }, []);
 
@@ -1044,7 +1054,7 @@ export default function App() {
   }, [syncHud]);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#090d14]">
+    <main className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[#090d14]">
       <canvas
         ref={canvasRef}
         data-testid="battlefield-canvas"

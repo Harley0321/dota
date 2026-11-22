@@ -381,7 +381,15 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   );
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-2">
+    <div
+      className="pointer-events-none fixed inset-0 z-20 flex h-[100dvh] w-full flex-col justify-between"
+      style={{
+        paddingTop: 'max(0.375rem, env(safe-area-inset-top, 0px))',
+        paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom, 0px))',
+        paddingLeft: 'max(0.375rem, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(0.375rem, env(safe-area-inset-right, 0px))',
+      }}
+    >
       {/* Compact Top Perimeter Bar (Strictly 1 row on mobile & tablet) */}
       <div className="relative flex flex-col gap-1">
         <div className="flex flex-nowrap items-center justify-between gap-1 sm:gap-2">
@@ -1359,7 +1367,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           {selectedTower && selectedTowerHero && selectedTowerStats ? (
             <div
               data-testid="hero-inspector-panel"
-              className={`flex flex-col gap-1 rounded-lg border bg-[#0c1018]/96 p-1.5 sm:p-2 shadow-2xl [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 xl:flex-1 xl:min-w-0 transition-colors ${
+              className={`flex max-h-[44dvh] overflow-y-auto xl:max-h-none xl:overflow-visible flex-col gap-1 rounded-lg border bg-[#0c1018]/96 p-1.5 sm:p-2 shadow-2xl [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 xl:flex-1 xl:min-w-0 transition-colors ${
                 selectedTowerJustLeveled
                   ? 'border-amber-300 ring-1 ring-amber-400/60'
                   : 'border-amber-400/50'

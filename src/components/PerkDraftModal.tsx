@@ -23,13 +23,13 @@ export const PerkDraftModal: React.FC<PerkDraftModalProps> = React.memo(
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="perk-draft-title"
         data-testid="perk-draft-modal"
       >
-        <div className="w-full max-w-2xl rounded-xl border border-amber-400/50 bg-[#101622] p-5 sm:p-6 text-slate-100 shadow-2xl">
+        <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-amber-400/50 bg-[#101622] p-4 sm:p-6 text-slate-100 shadow-2xl">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/45 bg-amber-500/15">

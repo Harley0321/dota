@@ -87,7 +87,7 @@ define(['./workbox-5d155c7a'], (function (workbox) { 'use strict';
     "revision": "2e79fc51ea54d5f5dbb191628ddc7596"
   }, {
     "url": "index.html",
-    "revision": "7a104c7309a4544d509b96bc8e7d974e"
+    "revision": "ca7641eadcecca3b08e61a27f13e6771"
   }, {
     "url": "icon.svg",
     "revision": "99c7eb9cac3f9de394457243b785517d"
@@ -98,10 +98,10 @@ define(['./workbox-5d155c7a'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/index-D2cQlreE.js",
+    "url": "assets/index-fd6FIrgN.js",
     "revision": null
   }, {
-    "url": "assets/index-CDp4V8q-.css",
+    "url": "assets/index-D8tDxtOS.css",
     "revision": null
   }, {
     "url": "src/assets/images/hero_crystal_maiden_official.png",
