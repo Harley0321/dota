@@ -40,31 +40,12 @@ jobs:
         with:
           node-version: '26'
 
-      - name: Set up Java 21 (LTS)
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install latest Android 16 (API 36) SDK & Build-Tools
-        run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Set up Gradle & Caching
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
-
       - name: Install npm dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
 
       - name: Type-check & build web bundle
@@ -73,7 +54,28 @@ jobs:
           npm run build
 
       - name: Sync Capacitor Android project
-        run: npx cap sync android
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Set up Java 21 (LTS)
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android 16 (API 36) SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Set up Gradle & Caching
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: 'basic'
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Decode release keystore (if configured)
         id: keystore
