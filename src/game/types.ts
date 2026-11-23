@@ -529,8 +529,19 @@ export interface Tower {
   goldInvested: number;
   activeSynergies: string[];
   hasScepter?: boolean;
+  hasShard?: boolean;
+  hasMoonShard?: boolean;
+  ultCasts?: number;
+  blinkUsedThisWave?: boolean;
   isParagon?: boolean;
   paragonSacrifices?: number;
+}
+
+export interface UpgradeRangePreview {
+  towerId: number;
+  nextRange: number;
+  label: string;
+  color: string;
 }
 
 export interface Creep {
@@ -731,6 +742,12 @@ export interface TowerAnalyticsEntry {
   items: ItemId[];
   activeSynergies: string[];
   isParagon?: boolean;
+  col?: number;
+  row?: number;
+  xp?: number;
+  hasShard?: boolean;
+  hasMoonShard?: boolean;
+  ultCasts?: number;
 }
 
 export type ChallengeMutatorId =
@@ -850,6 +867,7 @@ export interface HudSnapshot {
   selectedTower: Tower | null;
   targetingSpell: SpellId | null;
   relocatingTowerId: number | null;
+  tacticalBlinkTowerId: number | null;
   choppingTreeMode: boolean;
   summoningVanguardMode: boolean;
   transferringItemSlot: { towerId: number; slotIdx: number } | null;

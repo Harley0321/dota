@@ -48,6 +48,7 @@ import type {
   StageId,
   TalentBranchChoice,
   TargetPriority,
+  UpgradeRangePreview,
 } from './game/types';
 
 function mapPhaseToBodyState(phase: HudSnapshot['phase']): string {
@@ -119,8 +120,14 @@ function computeHudDigest(engine: GameEngine): string {
     sel?.ultAutoCast ? 1 : 0,
     sel?.isParagon ? 1 : 0,
     sel?.hasScepter ? 1 : 0,
+    sel?.hasShard ? 1 : 0,
+    sel?.hasMoonShard ? 1 : 0,
+    sel?.ultCasts ?? 0,
+    sel?.blinkUsedThisWave ? 1 : 0,
+    engine.towers.reduce((sum, t) => sum + t.level * 100 + Math.floor(t.xp / 20), 0),
     `${engine.attributeResonanceCounts.strength},${engine.attributeResonanceCounts.agility},${engine.attributeResonanceCounts.intelligence},${engine.attributeResonanceCounts.universal}`,
     engine.relocatingTowerId ?? '',
+    engine.tacticalBlinkTowerId ?? '',
     engine.choppingTreeMode ? 1 : 0,
     engine.summoningVanguardMode ? 1 : 0,
     engine.transferringItemSlot ? `${engine.transferringItemSlot.towerId}:${engine.transferringItemSlot.slotIdx}` : '',
@@ -721,6 +728,9 @@ export default function App() {
       } else if ((e.key === 'u' || e.key === 'U') && engine.selectedTowerId !== null) {
         engine.castTowerUltimate(engine.selectedTowerId);
         syncHud();
+      } else if ((e.key === 'g' || e.key === 'G') && e.shiftKey) {
+        engine.upgradeLowestReadyTower();
+        syncHud();
       } else if ((e.key === 'g' || e.key === 'G') && engine.selectedTowerId !== null) {
         const selected = engine.getTowerById(engine.selectedTowerId);
         if (selected) {
@@ -835,8 +845,23 @@ export default function App() {
     syncHud();
   }, [syncHud]);
 
+  const handleUpgradeLowestReadyHero = useCallback(() => {
+    engineRef.current!.upgradeLowestReadyTower();
+    syncHud();
+  }, [syncHud]);
+
   const handleUpgradeScepter = useCallback(() => {
     engineRef.current!.upgradeSelectedTowerScepter();
+    syncHud();
+  }, [syncHud]);
+
+  const handleUpgradeShard = useCallback(() => {
+    engineRef.current!.upgradeSelectedTowerShard();
+    syncHud();
+  }, [syncHud]);
+
+  const handleConsumeMoonShard = useCallback(() => {
+    engineRef.current!.consumeMoonShardOnSelectedTower();
     syncHud();
   }, [syncHud]);
 
@@ -1062,6 +1087,32 @@ export default function App() {
     [syncHud],
   );
 
+  const handleBeginTacticalBlink = useCallback(
+    (towerId: number) => {
+      engineRef.current!.beginTacticalBlink(towerId);
+      syncHud();
+    },
+    [syncHud],
+  );
+
+  const handleSetUpgradeRangePreview = useCallback(
+    (preview: UpgradeRangePreview | null) => {
+      const engine = engineRef.current!;
+      const prev = engine.upgradeRangePreview;
+      const same =
+        (prev === null && preview === null) ||
+        (prev !== null &&
+          preview !== null &&
+          prev.towerId === preview.towerId &&
+          prev.nextRange === preview.nextRange &&
+          prev.label === preview.label);
+      if (same) return;
+      engine.setUpgradeRangePreview(preview);
+      needsStaticRedrawRef.current = true;
+    },
+    [],
+  );
+
   const handleAscendParagon = useCallback(() => {
     engineRef.current!.ascendSelectedTowerToParagon();
     syncHud();
@@ -1261,7 +1312,10 @@ export default function App() {
           onCycleCreep={handleCycleCreep}
           onCloseCreepInspector={handleCloseCreepInspector}
           onUpgradeTower={handleUpgradeTower}
+          onUpgradeLowestReadyHero={handleUpgradeLowestReadyHero}
           onUpgradeScepter={handleUpgradeScepter}
+          onUpgradeShard={handleUpgradeShard}
+          onConsumeMoonShard={handleConsumeMoonShard}
           onRespecTalents={handleRespecTalents}
           onCycleTower={handleCycleTower}
           onSelectTalent={handleSelectTalent}
@@ -1272,6 +1326,8 @@ export default function App() {
           onSellTowerItem={handleSellTowerItem}
           onBeginTransferItem={handleBeginTransferItem}
           onBeginRelocateTower={handleBeginRelocateTower}
+          onBeginTacticalBlink={handleBeginTacticalBlink}
+          onSetUpgradeRangePreview={handleSetUpgradeRangePreview}
           onAscendParagon={handleAscendParagon}
           onBeginChopTree={handleBeginChopTree}
           onBeginSummonVanguard={handleBeginSummonVanguard}

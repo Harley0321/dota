@@ -7,6 +7,7 @@ import {
   HERO_SYNERGIES,
   ITEM_BY_ID,
   SPELL_BY_ID,
+  TACTICAL_BLINK_RADIUS,
 } from './data';
 import { GameEngine } from './engine';
 import { paintDotaHero } from './heroSprites';
@@ -14,7 +15,12 @@ import {
   calculateHeroDps,
   canPlaceMazeBlocker,
   computeBoardViewport,
+  countCoveredLaneTiles,
+  getProvidedSupportAura,
+  getSynergyPadHints,
+  getTowerScalingStacks,
   isTileBuildable,
+  SUPPORT_AURA_RADIUS,
   type BoardViewport,
 } from './rules';
 import type {
@@ -261,6 +267,63 @@ export function renderBattlefield(
     }
   }
 
+  // Highlight Stone Pads that unlock a Duo Synergy for the currently selected build hero
+  if (engine.phase === 'playing' && engine.selectedBuildHero && !engine.targetingSpell) {
+    const synergyPads = getSynergyPadHints(grid, engine.towers, engine.selectedBuildHero);
+    if (synergyPads.size > 0) {
+      const pulse = 0.55 + Math.sin(timeSec * 4) * 0.2;
+      for (const [key, syns] of synergyPads.entries()) {
+        const [cStr, rStr] = key.split(',');
+        const sc = Number(cStr);
+        const sr = Number(rStr);
+        const sx = vp.offsetX + sc * vp.tileSize + 4;
+        const sy = vp.offsetY + sr * vp.tileSize + 4;
+        const sw = vp.tileSize - 8;
+        ctx.save();
+        ctx.strokeStyle = syns[0].accentColor;
+        ctx.globalAlpha = pulse;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(sx, sy, sw, sw);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Highlight valid Tactical Blink pads within 2.6 tiles (0g free wave relocate)
+  if (engine.phase === 'playing' && engine.tacticalBlinkTowerId !== null) {
+    const blinkTower = engine.getTowerById(engine.tacticalBlinkTowerId);
+    if (blinkTower) {
+      const bx = vp.offsetX + (blinkTower.col + 0.5) * vp.tileSize;
+      const by = vp.offsetY + (blinkTower.row + 0.5) * vp.tileSize;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx, by, TACTICAL_BLINK_RADIUS * vp.tileSize, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let r = 0; r < GRID_ROWS; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+          if (!isTileBuildable(grid, c, r, engine.towers)) continue;
+          if (engine.mazeBarricades.some((b) => b.col === c && b.row === r)) continue;
+          if (Math.hypot(c - blinkTower.col, r - blinkTower.row) <= TACTICAL_BLINK_RADIUS) {
+            const px = vp.offsetX + c * vp.tileSize + 4;
+            const py = vp.offsetY + r * vp.tileSize + 4;
+            const pw = vp.tileSize - 8;
+            ctx.fillStyle = 'rgba(34, 211, 238, 0.16)';
+            ctx.fillRect(px, py, pw, pw);
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(px, py, pw, pw);
+          }
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   // Interactive Mode & Build Hover Previews
   if (engine.phase === 'playing' && engine.hoveredTile && !engine.targetingSpell) {
     const { col, row } = engine.hoveredTile;
@@ -303,6 +366,20 @@ export function renderBattlefield(
         ctx.fillStyle = valid ? 'rgba(56, 189, 248, 0.28)' : 'rgba(239, 68, 68, 0.24)';
         ctx.fillRect(x, y, w, w);
         ctx.strokeStyle = valid ? '#38bdf8' : '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, w);
+      } else if (engine.tacticalBlinkTowerId !== null) {
+        const blinkTower = engine.getTowerById(engine.tacticalBlinkTowerId);
+        const inRange =
+          blinkTower !== null &&
+          Math.hypot(col - blinkTower.col, row - blinkTower.row) <= TACTICAL_BLINK_RADIUS;
+        const canBlink =
+          inRange &&
+          isTileBuildable(grid, col, row, engine.towers) &&
+          !engine.mazeBarricades.some((b) => b.col === col && b.row === row);
+        ctx.fillStyle = canBlink ? 'rgba(34, 211, 238, 0.34)' : 'rgba(239, 68, 68, 0.24)';
+        ctx.fillRect(x, y, w, w);
+        ctx.strokeStyle = canBlink ? '#22d3ee' : '#ef4444';
         ctx.lineWidth = 2;
         ctx.strokeRect(x, y, w, w);
       } else if (engine.relocatingTowerId !== null) {
@@ -381,24 +458,31 @@ export function renderBattlefield(
               }
             }
           }
-          if (previewSynergies.length > 0) {
+          const coveredLanes = countCoveredLaneTiles(grid, col, row, previewRange);
+          if (previewSynergies.length > 0 || coveredLanes > 0) {
             ctx.save();
-            const label = `Duo: ${previewSynergies.join(' + ')}`;
+            const label =
+              previewSynergies.length > 0
+                ? `Duo: ${previewSynergies.join(' + ')} · ${coveredLanes} lane`
+                : `${coveredLanes} lane tiles`;
             ctx.font = `700 ${Math.max(10, Math.round(vp.tileSize * 0.21))}px ui-sans-serif, system-ui, sans-serif`;
             const tw = ctx.measureText(label).width + 12;
-            const bx = cx - tw / 2;
+            const bx = Math.max(4, Math.min(width - tw - 4, cx - tw / 2));
             const by = Math.max(4, cy - vp.tileSize * 0.86);
             ctx.fillStyle = 'rgba(10, 15, 26, 0.92)';
-            ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+            ctx.strokeStyle =
+              previewSynergies.length > 0
+                ? 'rgba(251, 191, 36, 0.85)'
+                : 'rgba(56, 189, 248, 0.72)';
             ctx.lineWidth = 1.2;
             ctx.beginPath();
             ctx.roundRect(bx, by, tw, 18, 4);
             ctx.fill();
             ctx.stroke();
-            ctx.fillStyle = '#fde68a';
+            ctx.fillStyle = previewSynergies.length > 0 ? '#fde68a' : '#bae6fd';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(label, cx, by + 9.5);
+            ctx.fillText(label, bx + tw / 2, by + 9.5);
             ctx.restore();
           }
         }
@@ -441,13 +525,49 @@ export function renderBattlefield(
     ctx.restore();
   }
 
-  // Selected Tower Range Circle & Active Target Tether (O(1) lookups)
+  // Selected Tower Range Circle, Localized Support Aura Ring & Active Target Tether (O(1) lookups)
   if (engine.selectedTowerId !== null) {
     const sel = engine.getTowerById(engine.selectedTowerId);
     if (sel) {
       const stats = engine.getTowerStats(sel);
+      const selHero = HERO_BY_ID[sel.heroId];
+      const providedAura = getProvidedSupportAura(selHero);
       const cx = vp.offsetX + (sel.col + 0.5) * vp.tileSize;
       const cy = vp.offsetY + (sel.row + 0.5) * vp.tileSize;
+
+      // Support Aura radius ring (2.25 tiles) showing allied buff coverage
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, SUPPORT_AURA_RADIUS * vp.tileSize, 0, Math.PI * 2);
+      ctx.strokeStyle = providedAura.color;
+      ctx.globalAlpha = 0.34;
+      ctx.setLineDash([3, 4]);
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Highlight nearby allied towers receiving this Hero's Support Aura
+      const auraSq = SUPPORT_AURA_RADIUS * SUPPORT_AURA_RADIUS;
+      for (let i = 0; i < engine.towers.length; i++) {
+        const ally = engine.towers[i];
+        if (ally.id === sel.id) continue;
+        const dx = ally.col - sel.col;
+        const dy = ally.row - sel.row;
+        if (dx * dx + dy * dy <= auraSq) {
+          const ax = vp.offsetX + (ally.col + 0.5) * vp.tileSize;
+          const ay = vp.offsetY + (ally.row + 0.5) * vp.tileSize;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(ax, ay, vp.tileSize * 0.42, 0, Math.PI * 2);
+          ctx.strokeStyle = providedAura.color;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
       ctx.beginPath();
       ctx.arc(cx, cy, stats.range * vp.tileSize, 0, Math.PI * 2);
       ctx.fillStyle = sel.hasScepter ? 'rgba(96, 165, 250, 0.08)' : 'rgba(250, 204, 21, 0.08)';
@@ -455,6 +575,43 @@ export function renderBattlefield(
       ctx.strokeStyle = sel.hasScepter ? 'rgba(96, 165, 250, 0.78)' : 'rgba(250, 204, 21, 0.72)';
       ctx.lineWidth = 1.75;
       ctx.stroke();
+
+      // Ghost Range Preview when hovering Lv2/Lv3/Shard/Scepter/MoonShard/Paragon/Item
+      if (engine.upgradeRangePreview && engine.upgradeRangePreview.towerId === sel.id) {
+        const preview = engine.upgradeRangePreview;
+        const nextLaneTiles = countCoveredLaneTiles(grid, sel.col, sel.row, preview.nextRange);
+        const curLaneTiles = countCoveredLaneTiles(grid, sel.col, sel.row, stats.range);
+        const deltaTiles = Math.max(0, nextLaneTiles - curLaneTiles);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, preview.nextRange * vp.tileSize, 0, Math.PI * 2);
+        ctx.strokeStyle = preview.color;
+        ctx.globalAlpha = 0.92;
+        ctx.setLineDash([6, 4]);
+        ctx.lineDashOffset = -timeSec * 18;
+        ctx.lineWidth = 2.1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const badgeText =
+          deltaTiles > 0 ? `${preview.label} (+${deltaTiles} lane)` : preview.label;
+        ctx.font = `700 ${Math.max(10, Math.round(vp.tileSize * 0.2))}px ui-sans-serif, system-ui, sans-serif`;
+        const bw = ctx.measureText(badgeText).width + 12;
+        const bx = Math.max(4, Math.min(width - bw - 4, cx - bw / 2));
+        const by = Math.max(4, cy - preview.nextRange * vp.tileSize - 22);
+        ctx.fillStyle = 'rgba(10, 14, 24, 0.94)';
+        ctx.strokeStyle = preview.color;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, bx + bw / 2, by + 9.5);
+        ctx.restore();
+      }
 
       // Draw targeting tether to current locked creep
       if (sel.activeTargetId != null) {
@@ -1253,18 +1410,75 @@ function drawTower(
     ctx.stroke();
   }
 
-  // Equipped item arcane gems at top-right of pedestal
+  // Equipped item arcane squares at top-right of pedestal
   tower.items.forEach((itemId, idx) => {
     const ix = cx + radius * 0.78;
-    const iy = cy - radius * 0.62 + idx * (vp.tileSize * 0.18);
+    const iy = cy - radius * 0.62 + idx * (vp.tileSize * 0.19);
+    const sz = Math.max(6, vp.tileSize * 0.13);
     ctx.beginPath();
-    ctx.arc(ix, iy, Math.max(3.4, vp.tileSize * 0.07), 0, Math.PI * 2);
+    ctx.roundRect(ix - sz * 0.5, iy - sz * 0.5, sz, sz, 2);
     ctx.fillStyle = ITEM_BY_ID[itemId].accentColor;
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
   });
+
+  // Aghanim's Shard cyan crystal at top-center of pedestal
+  if (tower.hasShard) {
+    const sx = cx;
+    const sy = cy - radius * 0.94;
+    const sr = Math.max(4.0, vp.tileSize * 0.088);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - sr * 1.15);
+    ctx.lineTo(sx + sr * 0.8, sy);
+    ctx.lineTo(sx, sy + sr * 1.15);
+    ctx.lineTo(sx - sr * 0.8, sy);
+    ctx.closePath();
+    ctx.fillStyle = '#22d3ee';
+    ctx.fill();
+    ctx.strokeStyle = '#ecfeff';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Moon Shard violet crescent at left rim of pedestal
+  if (tower.hasMoonShard) {
+    const mx = cx - radius * 0.9;
+    const my = cy - radius * 0.08;
+    const mr = Math.max(4.2, vp.tileSize * 0.09);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fillStyle = '#a855f7';
+    ctx.fill();
+    ctx.strokeStyle = '#f3e8ff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(mx + mr * 0.35, my - mr * 0.15, mr * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = '#090d14';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Veteran Scaling Stacks chevron pip at upper-right-center rim when >= 3 stacks
+  const stacks = getTowerScalingStacks(tower);
+  if (stacks >= 3) {
+    const vx = cx + radius * 0.44;
+    const vy = cy - radius * 0.88;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(vx, vy, Math.max(3.2, vp.tileSize * 0.068), 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Aghanim's Scepter sapphire-violet crest crystal at bottom-right of pedestal
   if (tower.hasScepter) {

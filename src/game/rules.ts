@@ -1,5 +1,6 @@
 import {
   AGHANIM_SCEPTER_COST,
+  AGHANIM_SHARD_COST,
   CHALLENGE_MUTATOR_BY_ID,
   CREEP_BASE_STATS,
   DIFFICULTY_BY_ID,
@@ -8,8 +9,10 @@ import {
   HERO_BY_ID,
   HERO_SYNERGIES,
   HERO_TALENT_TREES,
+  HERO_ULTIMATES,
   ITEM_BY_ID,
   ITEM_RECIPES,
+  MOON_SHARD_COST,
   PERK_LIST,
   TOTAL_WAVES,
 } from './data';
@@ -28,6 +31,7 @@ import type {
   HeroSynergyDef,
   ItemId,
   ItemRecipeDef,
+  MythicItemId,
   MasteryRanks,
   PerkId,
   StageDef,
@@ -126,6 +130,19 @@ export function getUpgradeCost(hero: HeroDef, currentLevel: 1 | 2 | 3): number |
   return null;
 }
 
+export function getProRatedUpgradeCost(
+  hero: HeroDef,
+  currentLevel: 1 | 2 | 3,
+  currentXp: number,
+): number | null {
+  const baseCost = getUpgradeCost(hero, currentLevel);
+  if (baseCost === null) return null;
+  const reqXp = getXpForNextLevel(currentLevel);
+  if (reqXp <= 0 || currentXp <= 0) return baseCost;
+  const ratio = Math.max(0, Math.min(1, currentXp / reqXp));
+  return Math.max(15, Math.round(baseCost * (1 - 0.75 * ratio)));
+}
+
 export function getXpForNextLevel(currentLevel: 1 | 2 | 3): number {
   if (currentLevel === 1) return 140;
   if (currentLevel === 2) return 320;
@@ -164,6 +181,8 @@ export function getSellValue(
   level: 1 | 2 | 3,
   items: ItemId[],
   hasScepter = false,
+  hasShard = false,
+  hasMoonShard = false,
 ): number {
   let invested = hero.cost;
   if (level >= 2) invested += Math.round(hero.cost * 0.85);
@@ -173,6 +192,12 @@ export function getSellValue(
   }
   if (hasScepter) {
     invested += AGHANIM_SCEPTER_COST;
+  }
+  if (hasShard) {
+    invested += AGHANIM_SHARD_COST;
+  }
+  if (hasMoonShard) {
+    invested += MOON_SHARD_COST;
   }
   return Math.round(invested * 0.7);
 }
@@ -360,6 +385,8 @@ const TOWER_STATS_CACHE = new Map<string, ComputedTowerStats>();
 const TOWER_STATS_CACHE_LIMIT = 1024;
 const TOWER_STATS_CACHE_EVICT_COUNT = 256;
 
+export const MAX_SCALING_STACKS = 15;
+
 export interface TowerStatsContext {
   talentLv2?: TalentBranchChoice | null;
   talentLv3?: TalentBranchChoice | null;
@@ -372,6 +399,14 @@ export interface TowerStatsContext {
   godStrengthActive?: boolean;
   isParagon?: boolean;
   hasScepter?: boolean;
+  hasShard?: boolean;
+  hasMoonShard?: boolean;
+  supportAuraDmgPct?: number;
+  supportAuraSpdPct?: number;
+  supportAuraRange?: number;
+  supportAuraPierce?: number;
+  supportAuraUltCdrPct?: number;
+  scalingStacks?: number;
   attributeResonanceCount?: number;
 }
 
@@ -410,10 +445,18 @@ export function calculateTowerStats(
   const godStr = context?.godStrengthActive ? 1 : 0;
   const paragon = context?.isParagon ? 1 : 0;
   const scepter = context?.hasScepter ? 1 : 0;
+  const shard = context?.hasShard ? 1 : 0;
+  const moonShard = context?.hasMoonShard ? 1 : 0;
+  const auraDmg = Number((context?.supportAuraDmgPct ?? 0).toFixed(2));
+  const auraSpd = Number((context?.supportAuraSpdPct ?? 0).toFixed(2));
+  const auraRng = Number((context?.supportAuraRange ?? 0).toFixed(2));
+  const auraPierce = Number((context?.supportAuraPierce ?? 0).toFixed(2));
+  const auraUlt = Number((context?.supportAuraUltCdrPct ?? 0).toFixed(2));
+  const stacks = Math.max(0, Math.min(MAX_SCALING_STACKS, Math.floor(context?.scalingStacks ?? 0)));
   const rawAttrCount = context?.attributeResonanceCount ?? 0;
   const attrTier = rawAttrCount >= 4 ? 2 : rawAttrCount >= 2 ? 1 : 0;
 
-  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}|${paragon}|${scepter}|${attrTier}`;
+  const cacheKey = `${hero.id}|${level}|${items[0] ?? ''}|${items[1] ?? ''}|${glyphActive ? 1 : 0}|${dmgMult.toFixed(2)}|${spdMult.toFixed(2)}|${rngBonus.toFixed(2)}|${t2 ?? ''}|${t3 ?? ''}|${synKey}|${perkKey}|${dd}|${haste}|${arc}|${night}|${godStr}|${paragon}|${scepter}|${shard}|${moonShard}|${auraDmg}|${auraSpd}|${auraRng}|${auraPierce}|${auraUlt}|${stacks}|${attrTier}`;
   const cached = TOWER_STATS_CACHE.get(cacheKey);
   if (cached) {
     return cached;
@@ -556,6 +599,40 @@ export function calculateTowerStats(
     ultCooldownMult *= 0.8;
     trueSight = true;
   }
+  if (shard === 1) {
+    const se = getHeroShardEffect(hero);
+    bonusDamagePct += se.bonusDamagePct;
+    bonusAttackSpeedPct += se.bonusAttackSpeedPct;
+    bonusRange += se.bonusRange;
+    bonusSplashRadius += se.bonusSplashRadius;
+    bonusSlowPct += se.bonusSlowPct;
+    if (se.bonusSlowPct > 0 && slowDuration <= 0) slowDuration = 1.6;
+    stunDuration += se.bonusStunDuration;
+    armorPierce = Math.min(0.95, armorPierce + se.bonusArmorPierce);
+    if (se.bonusCritChance > 0) {
+      critChance = Math.min(0.85, critChance + se.bonusCritChance);
+      if (critMultiplier < 1.9) critMultiplier = 1.9;
+    }
+    chainTargets += se.bonusChainTargets;
+    if (se.bonusChainDamage > 0) {
+      chainDamage = chainDamage > 0 ? chainDamage + se.bonusChainDamage : se.bonusChainDamage;
+    }
+    if (se.grantTrueSight) trueSight = true;
+    if (se.ultCdrPct > 0) ultCooldownMult *= Math.max(0.5, 1 - se.ultCdrPct);
+  }
+  if (moonShard === 1) {
+    bonusAttackSpeedPct += 0.35;
+    bonusRange += 0.35;
+  }
+  if (auraDmg > 0) bonusDamagePct += auraDmg;
+  if (auraSpd > 0) bonusAttackSpeedPct += auraSpd;
+  if (auraRng > 0) bonusRange += auraRng;
+  if (auraPierce > 0) armorPierce = Math.min(0.95, armorPierce + auraPierce);
+  if (auraUlt > 0) ultCooldownMult *= Math.max(0.55, 1 - auraUlt);
+  if (stacks > 0) {
+    bonusDamagePct += stacks * 0.02;
+    bonusAttackSpeedPct += stacks * 0.01;
+  }
   if (attrTier > 0) {
     if (hero.primaryAttribute === 'strength') {
       bonusDamagePct += attrTier === 2 ? 0.22 : 0.12;
@@ -574,12 +651,12 @@ export function calculateTowerStats(
     }
   }
 
-  // Day/Night cycle range adjustment (Day +8%, Night -10% unless True Sight)
+  // Day/Night cycle range adjustment (Day +8%, Night -10% unless True Sight or Moon Shard)
   const dayNightRangeMult =
     context?.isNightTime === undefined
       ? 1
       : context.isNightTime
-        ? trueSight
+        ? trueSight || moonShard === 1
           ? 1
           : 0.9
         : 1.08;
@@ -1462,3 +1539,619 @@ export function stepTowerLocomotion(params: {
     patrolHeading,
   };
 }
+
+export type HeroTacticalTag =
+  | 'aoe'
+  | 'control'
+  | 'true_sight'
+  | 'pierce'
+  | 'crit'
+  | 'chain'
+  | 'dot';
+
+export type HeroAttrFilter = 'featured' | 'pinned' | 'all' | HeroPrimaryAttribute;
+export type HeroTacticalFilter =
+  | 'all'
+  | HeroTacticalTag
+  | 'synergy'
+  | 'affordable';
+export type HeroSortOption =
+  | 'recommended'
+  | 'default'
+  | 'cost'
+  | 'dps'
+  | 'dps_per_gold'
+  | 'range';
+
+export const HERO_TACTICAL_TAG_META: Record<
+  HeroTacticalTag,
+  { label: string; shortLabel: string; colorClass: string }
+> = {
+  aoe: { label: 'AoE / Cleave', shortLabel: 'AoE', colorClass: 'text-amber-300' },
+  control: { label: 'Slow / Stun', shortLabel: 'Control', colorClass: 'text-cyan-300' },
+  true_sight: { label: 'True Sight', shortLabel: 'True Sight', colorClass: 'text-sky-300' },
+  pierce: { label: 'Armor / Shield Break', shortLabel: 'Pierce', colorClass: 'text-orange-300' },
+  crit: { label: 'Crit Burst', shortLabel: 'Crit', colorClass: 'text-rose-300' },
+  chain: { label: 'Chain Bounce', shortLabel: 'Chain', colorClass: 'text-indigo-300' },
+  dot: { label: 'Poison / Burn DoT', shortLabel: 'DoT', colorClass: 'text-emerald-300' },
+};
+
+export function getHeroTacticalTags(hero: HeroDef): HeroTacticalTag[] {
+  const tags: HeroTacticalTag[] = [];
+  if (hero.splashRadius >= 0.45) tags.push('aoe');
+  if (hero.slowPct > 0 || hero.stunDuration > 0) tags.push('control');
+  if (hero.trueSight) tags.push('true_sight');
+  if (hero.armorPierce >= 0.25 || (hero.shieldMultiplier ?? 1) > 1.05) tags.push('pierce');
+  if ((hero.critChance ?? 0) > 0) tags.push('crit');
+  if ((hero.chainTargets ?? 0) > 0) tags.push('chain');
+  const ultEffect = HERO_ULTIMATES[hero.id]?.shortEffect ?? '';
+  const dotSource = `${hero.role} ${hero.abilityHint} ${ultEffect}`;
+  if (/(poison|burn|venom|bleed|acid|ignite|rot|toxic|corrosive|plague|curse|rupture)/i.test(dotSource)) {
+    tags.push('dot');
+  }
+  return tags;
+}
+
+export interface HeroDraftInsight {
+  baseDps: number;
+  dpsPer100Gold: number;
+  tags: HeroTacticalTag[];
+  readySynergies: HeroSynergyDef[];
+  nextAttrTierReached: 0 | 1 | 2;
+  waveCounterReasons: string[];
+  recommendedScore: number;
+  affordable: boolean;
+}
+
+export function evaluateHeroDraftContext(
+  hero: HeroDef,
+  options: {
+    gold: number;
+    deployedHeroIds: HeroId[];
+    attributeCounts: Partial<Record<HeroPrimaryAttribute, number>>;
+    nextWaveCreepTypes: CreepType[];
+    mastery?: MasteryBonuses;
+  },
+): HeroDraftInsight {
+  const stats = calculateTowerStats(hero, 1, [], false, options.mastery);
+  const baseDps = calculateHeroDps(stats);
+  const dpsPer100Gold = hero.cost > 0 ? Math.round((baseDps / hero.cost) * 100) : baseDps;
+  const tags = getHeroTacticalTags(hero);
+  const deployedSet = new Set<HeroId>(options.deployedHeroIds);
+
+  const readySynergies = HERO_SYNERGIES.filter((syn) => {
+    const [a, b] = syn.heroes;
+    if (a !== hero.id && b !== hero.id) return false;
+    const partner = a === hero.id ? b : a;
+    return deployedSet.has(partner);
+  });
+
+  const curAttrCount = options.attributeCounts[hero.primaryAttribute] ?? 0;
+  const nextAttrTierReached: 0 | 1 | 2 =
+    curAttrCount === 1 ? 1 : curAttrCount === 3 ? 2 : 0;
+
+  const nextTypes = new Set<CreepType>(options.nextWaveCreepTypes);
+  const waveCounterReasons: string[] = [];
+
+  if (nextTypes.has('wolf')) {
+    if (hero.trueSight) {
+      waveCounterReasons.push('True Sight vs Stalker');
+    } else if (hero.slowPct >= 0.25 || hero.stunDuration > 0) {
+      waveCounterReasons.push('Control vs Stalker');
+    }
+  }
+  if (nextTypes.has('siege')) {
+    if ((hero.shieldMultiplier ?? 1) > 1.05 || hero.armorPierce >= 0.28) {
+      waveCounterReasons.push('Shield/Armor Break vs Siege');
+    }
+  }
+  if (nextTypes.has('melee') || nextTypes.has('acolyte')) {
+    if (hero.splashRadius >= 0.65 || (hero.chainTargets ?? 0) >= 3) {
+      waveCounterReasons.push('AoE Clear vs Dire Pack');
+    }
+  }
+  if (nextTypes.has('roshan')) {
+    if (hero.stunDuration >= 0.3 || (hero.critChance ?? 0) >= 0.2 || baseDps >= 75) {
+      waveCounterReasons.push('Burst/Stun vs Roshan');
+    } else if (hero.armorPierce >= 0.25) {
+      waveCounterReasons.push('Armor Pierce vs Roshan');
+    }
+  }
+
+  const affordable = options.gold >= hero.cost;
+  let recommendedScore = dpsPer100Gold;
+  if (affordable) recommendedScore += 28;
+  recommendedScore += readySynergies.length * 48;
+  recommendedScore += waveCounterReasons.length * 36;
+  if (nextAttrTierReached === 2) recommendedScore += 26;
+  else if (nextAttrTierReached === 1) recommendedScore += 16;
+  if (hero.trueSight) recommendedScore += 8;
+
+  return {
+    baseDps,
+    dpsPer100Gold,
+    tags,
+    readySynergies,
+    nextAttrTierReached,
+    waveCounterReasons,
+    recommendedScore,
+    affordable,
+  };
+}
+
+export function filterAndSortHeroes(
+  heroes: HeroDef[],
+  options: {
+    featuredIds: Set<HeroId>;
+    pinnedIds: Set<HeroId>;
+    attrFilter: HeroAttrFilter;
+    attackFilter: 'all' | HeroAttackType;
+    tacticalFilter: HeroTacticalFilter;
+    sortBy: HeroSortOption;
+    search: string;
+    insightsByHeroId: Partial<Record<HeroId, HeroDraftInsight>>;
+  },
+): HeroDef[] {
+  const q = options.search.trim().toLowerCase();
+  const filtered = heroes.filter((h) => {
+    if (options.attrFilter === 'featured' && !options.featuredIds.has(h.id)) {
+      return false;
+    }
+    if (options.attrFilter === 'pinned' && !options.pinnedIds.has(h.id)) {
+      return false;
+    }
+    if (
+      options.attrFilter !== 'featured' &&
+      options.attrFilter !== 'pinned' &&
+      options.attrFilter !== 'all' &&
+      h.primaryAttribute !== options.attrFilter
+    ) {
+      return false;
+    }
+    if (options.attackFilter !== 'all' && h.attackType !== options.attackFilter) {
+      return false;
+    }
+
+    const insight = options.insightsByHeroId[h.id];
+    if (options.tacticalFilter !== 'all') {
+      if (options.tacticalFilter === 'synergy') {
+        if (!insight || insight.readySynergies.length === 0) return false;
+      } else if (options.tacticalFilter === 'affordable') {
+        if (!insight || !insight.affordable) return false;
+      } else {
+        const tags = insight ? insight.tags : getHeroTacticalTags(h);
+        if (!tags.includes(options.tacticalFilter)) return false;
+      }
+    }
+
+    if (q) {
+      const ultName = HERO_ULTIMATES[h.id]?.name.toLowerCase() ?? '';
+      return (
+        h.name.toLowerCase().includes(q) ||
+        h.title.toLowerCase().includes(q) ||
+        h.role.toLowerCase().includes(q) ||
+        h.abilityHint.toLowerCase().includes(q) ||
+        ultName.includes(q) ||
+        (h.shortName?.toLowerCase().includes(q) ?? false)
+      );
+    }
+
+    return true;
+  });
+
+  if (options.sortBy === 'default') {
+    return filtered;
+  }
+
+  return [...filtered].sort((a, b) => {
+    const insA = options.insightsByHeroId[a.id];
+    const insB = options.insightsByHeroId[b.id];
+    if (options.sortBy === 'cost') {
+      return a.cost - b.cost || (insB?.baseDps ?? 0) - (insA?.baseDps ?? 0);
+    }
+    if (options.sortBy === 'dps') {
+      return (insB?.baseDps ?? 0) - (insA?.baseDps ?? 0) || a.cost - b.cost;
+    }
+    if (options.sortBy === 'dps_per_gold') {
+      return (insB?.dpsPer100Gold ?? 0) - (insA?.dpsPer100Gold ?? 0) || a.cost - b.cost;
+    }
+    if (options.sortBy === 'range') {
+      return b.range - a.range || (insB?.baseDps ?? 0) - (insA?.baseDps ?? 0);
+    }
+    // 'recommended'
+    return (
+      (insB?.recommendedScore ?? 0) - (insA?.recommendedScore ?? 0) ||
+      (insB?.baseDps ?? 0) - (insA?.baseDps ?? 0)
+    );
+  });
+}
+
+export function countCoveredLaneTiles(
+  grid: TileKind[][],
+  col: number,
+  row: number,
+  range: number,
+): number {
+  const cx = col + 0.5;
+  const cy = row + 0.5;
+  const rSq = range * range;
+  let count = 0;
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < (grid[r]?.length ?? 0); c++) {
+      const tile = grid[r][c];
+      if (tile !== 'lane' && tile !== 'spawn' && tile !== 'ancient') continue;
+      const dx = c + 0.5 - cx;
+      const dy = r + 0.5 - cy;
+      if (dx * dx + dy * dy <= rSq) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+export function getSynergyPadHints(
+  grid: TileKind[][],
+  towers: Pick<Tower, 'heroId' | 'col' | 'row'>[],
+  selectedHeroId: HeroId,
+): Map<string, HeroSynergyDef[]> {
+  const hints = new Map<string, HeroSynergyDef[]>();
+  const relevantSynergies = HERO_SYNERGIES.filter(
+    (syn) => syn.heroes[0] === selectedHeroId || syn.heroes[1] === selectedHeroId,
+  );
+  if (relevantSynergies.length === 0 || towers.length === 0) {
+    return hints;
+  }
+
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < (grid[r]?.length ?? 0); c++) {
+      if (!isTileBuildable(grid, c, r, towers)) continue;
+      const matched: HeroSynergyDef[] = [];
+      for (const syn of relevantSynergies) {
+        const partnerId = syn.heroes[0] === selectedHeroId ? syn.heroes[1] : syn.heroes[0];
+        const hasPartnerNear = towers.some(
+          (t) => t.heroId === partnerId && Math.hypot(t.col - c, t.row - r) <= syn.radius,
+        );
+        if (hasPartnerNear) {
+          matched.push(syn);
+        }
+      }
+      if (matched.length > 0) {
+        hints.set(`${c},${r}`, matched);
+      }
+    }
+  }
+
+  return hints;
+}
+
+export interface HeroShardEffect {
+  name: string;
+  shortEffect: string;
+  bonusDamagePct: number;
+  bonusAttackSpeedPct: number;
+  bonusRange: number;
+  bonusSplashRadius: number;
+  bonusSlowPct: number;
+  bonusStunDuration: number;
+  bonusArmorPierce: number;
+  bonusCritChance: number;
+  bonusChainTargets: number;
+  bonusChainDamage: number;
+  grantTrueSight: boolean;
+  ultCdrPct: number;
+  poisonDps: number;
+}
+
+export function getHeroShardEffect(hero: HeroDef): HeroShardEffect {
+  if (hero.splashRadius > 0) {
+    return {
+      name: 'Shatter Wave',
+      shortEffect: '+0.35 AoE · +12% DMG · +10% Pierce',
+      bonusDamagePct: 0.12,
+      bonusAttackSpeedPct: 0,
+      bonusRange: 0,
+      bonusSplashRadius: 0.35,
+      bonusSlowPct: 0,
+      bonusStunDuration: 0,
+      bonusArmorPierce: 0.1,
+      bonusCritChance: 0,
+      bonusChainTargets: 0,
+      bonusChainDamage: 0,
+      grantTrueSight: false,
+      ultCdrPct: 0,
+      poisonDps: 0,
+    };
+  }
+  if ((hero.chainTargets ?? 0) > 0 || hero.primaryAttribute === 'intelligence') {
+    return {
+      name: 'Storm Conduit',
+      shortEffect: '+1 Arc · +22 Arc DMG · -12% Ult CD',
+      bonusDamagePct: 0.08,
+      bonusAttackSpeedPct: 0,
+      bonusRange: 0.2,
+      bonusSplashRadius: 0,
+      bonusSlowPct: 0,
+      bonusStunDuration: 0,
+      bonusArmorPierce: 0,
+      bonusCritChance: 0,
+      bonusChainTargets: 1,
+      bonusChainDamage: 22,
+      grantTrueSight: false,
+      ultCdrPct: 0.12,
+      poisonDps: 0,
+    };
+  }
+  if (hero.stunDuration > 0 || hero.slowPct > 0) {
+    return {
+      name: 'Cryo Impact',
+      shortEffect: '+0.30s Stun · +14% Slow · True Sight',
+      bonusDamagePct: 0.08,
+      bonusAttackSpeedPct: 0,
+      bonusRange: 0.2,
+      bonusSplashRadius: 0,
+      bonusSlowPct: 0.14,
+      bonusStunDuration: 0.3,
+      bonusArmorPierce: 0,
+      bonusCritChance: 0,
+      bonusChainTargets: 0,
+      bonusChainDamage: 0,
+      grantTrueSight: true,
+      ultCdrPct: 0,
+      poisonDps: 0,
+    };
+  }
+  if (hero.primaryAttribute === 'agility') {
+    return {
+      name: 'Venom Edge',
+      shortEffect: '+10% Crit · +14 Poison DPS · True Sight',
+      bonusDamagePct: 0.08,
+      bonusAttackSpeedPct: 0.08,
+      bonusRange: 0,
+      bonusSplashRadius: 0,
+      bonusSlowPct: 0,
+      bonusStunDuration: 0,
+      bonusArmorPierce: 0,
+      bonusCritChance: 0.1,
+      bonusChainTargets: 0,
+      bonusChainDamage: 0,
+      grantTrueSight: true,
+      ultCdrPct: 0,
+      poisonDps: 14,
+    };
+  }
+  return {
+    name: 'Tactical Lens',
+    shortEffect: '+0.40 RNG · +14% SPD · +12% Pierce',
+    bonusDamagePct: 0,
+    bonusAttackSpeedPct: 0.14,
+    bonusRange: 0.4,
+    bonusSplashRadius: 0,
+    bonusSlowPct: 0,
+    bonusStunDuration: 0,
+    bonusArmorPierce: 0.12,
+    bonusCritChance: 0,
+    bonusChainTargets: 0,
+    bonusChainDamage: 0,
+    grantTrueSight: false,
+    ultCdrPct: 0,
+    poisonDps: 0,
+  };
+}
+
+export function getTowerScalingStacks(
+  tower: Pick<Tower, 'kills' | 'ultCasts'>,
+): number {
+  const fromKills = Math.floor(Math.max(0, tower.kills) / 8);
+  const fromUlts = Math.floor(Math.max(0, tower.ultCasts ?? 0) / 2);
+  return Math.min(MAX_SCALING_STACKS, fromKills + fromUlts);
+}
+
+export const SUPPORT_AURA_RADIUS = 2.25;
+export type SupportAuraKind = 'vanguard' | 'precision' | 'arcane' | 'cosmic';
+
+export interface SupportAuraDef {
+  kind: SupportAuraKind;
+  name: string;
+  shortEffect: string;
+  color: string;
+  bonusDamagePct: number;
+  bonusAttackSpeedPct: number;
+  bonusRange: number;
+  bonusArmorPierce: number;
+  ultCdrPct: number;
+}
+
+export const SUPPORT_AURA_BY_ATTR: Record<HeroPrimaryAttribute, SupportAuraDef> = {
+  strength: {
+    kind: 'vanguard',
+    name: 'Vanguard Aura',
+    shortEffect: '+12% Pierce · +10% SPD',
+    color: '#fb7185',
+    bonusDamagePct: 0,
+    bonusAttackSpeedPct: 0.1,
+    bonusRange: 0,
+    bonusArmorPierce: 0.12,
+    ultCdrPct: 0,
+  },
+  agility: {
+    kind: 'precision',
+    name: 'Precision Aura',
+    shortEffect: '+15% DMG · +0.20 RNG',
+    color: '#34d399',
+    bonusDamagePct: 0.15,
+    bonusAttackSpeedPct: 0,
+    bonusRange: 0.2,
+    bonusArmorPierce: 0,
+    ultCdrPct: 0,
+  },
+  intelligence: {
+    kind: 'arcane',
+    name: 'Arcane Aura',
+    shortEffect: '-14% Ult CD · +8% SPD',
+    color: '#38bdf8',
+    bonusDamagePct: 0,
+    bonusAttackSpeedPct: 0.08,
+    bonusRange: 0,
+    bonusArmorPierce: 0,
+    ultCdrPct: 0.14,
+  },
+  universal: {
+    kind: 'cosmic',
+    name: 'Cosmic Aura',
+    shortEffect: '+10% DMG · +8% SPD · +0.15 RNG',
+    color: '#fbbf24',
+    bonusDamagePct: 0.1,
+    bonusAttackSpeedPct: 0.08,
+    bonusRange: 0.15,
+    bonusArmorPierce: 0,
+    ultCdrPct: 0,
+  },
+};
+
+export interface TowerSupportAuraSummary {
+  auraKinds: SupportAuraKind[];
+  auraNames: string[];
+  bonusDamagePct: number;
+  bonusAttackSpeedPct: number;
+  bonusRange: number;
+  bonusArmorPierce: number;
+  ultCdrPct: number;
+}
+
+export function getProvidedSupportAura(hero: HeroDef): SupportAuraDef {
+  return SUPPORT_AURA_BY_ATTR[hero.primaryAttribute];
+}
+
+export function computeSupportAuras(
+  towers: Array<Pick<Tower, 'id' | 'heroId' | 'col' | 'row'>>,
+): Map<number, TowerSupportAuraSummary> {
+  const result = new Map<number, TowerSupportAuraSummary>();
+  if (towers.length < 2) return result;
+  const rSq = SUPPORT_AURA_RADIUS * SUPPORT_AURA_RADIUS;
+
+  for (let i = 0; i < towers.length; i++) {
+    const receiver = towers[i];
+    const activeKinds: SupportAuraKind[] = [];
+    const activeNames: string[] = [];
+    let bonusDamagePct = 0;
+    let bonusAttackSpeedPct = 0;
+    let bonusRange = 0;
+    let bonusArmorPierce = 0;
+    let ultCdrPct = 0;
+
+    for (let j = 0; j < towers.length; j++) {
+      if (i === j) continue;
+      const source = towers[j];
+      const dx = source.col - receiver.col;
+      const dy = source.row - receiver.row;
+      if (dx * dx + dy * dy > rSq) continue;
+      const hero = HERO_BY_ID[source.heroId];
+      if (!hero) continue;
+      const aura = SUPPORT_AURA_BY_ATTR[hero.primaryAttribute];
+      if (activeKinds.includes(aura.kind)) continue;
+      activeKinds.push(aura.kind);
+      activeNames.push(aura.name);
+      bonusDamagePct += aura.bonusDamagePct;
+      bonusAttackSpeedPct += aura.bonusAttackSpeedPct;
+      bonusRange += aura.bonusRange;
+      bonusArmorPierce += aura.bonusArmorPierce;
+      ultCdrPct = Math.min(0.35, ultCdrPct + aura.ultCdrPct);
+    }
+
+    if (activeKinds.length > 0) {
+      result.set(receiver.id, {
+        auraKinds: activeKinds,
+        auraNames: activeNames,
+        bonusDamagePct: Number(bonusDamagePct.toFixed(2)),
+        bonusAttackSpeedPct: Number(bonusAttackSpeedPct.toFixed(2)),
+        bonusRange: Number(bonusRange.toFixed(2)),
+        bonusArmorPierce: Number(bonusArmorPierce.toFixed(2)),
+        ultCdrPct: Number(ultCdrPct.toFixed(2)),
+      });
+    }
+  }
+
+  return result;
+}
+
+export interface SuggestedItemPick {
+  itemId: ItemId;
+  reason: string;
+  completesMythic?: MythicItemId;
+}
+
+export function getSuggestedNextItem(
+  hero: HeroDef,
+  equipped: ItemId[],
+): SuggestedItemPick | null {
+  if (equipped.length >= 2) return null;
+  if (equipped.length === 1) {
+    const held = equipped[0];
+    const matching = ITEM_RECIPES.find(
+      (r) => r.ingredients[0] === held || r.ingredients[1] === held,
+    );
+    if (matching) {
+      const partner = matching.ingredients[0] === held ? matching.ingredients[1] : matching.ingredients[0];
+      return {
+        itemId: partner,
+        reason: `Forges ${ITEM_BY_ID[matching.resultId].name}`,
+        completesMythic: matching.resultId,
+      };
+    }
+  }
+  if ((hero.chainTargets ?? 0) > 0 || hero.attackRate >= 1.4) {
+    return { itemId: 'maelstrom', reason: 'Rapid Chain Lightning' };
+  }
+  if ((hero.critChance ?? 0) > 0 || hero.primaryAttribute === 'agility') {
+    return { itemId: 'crystalys', reason: 'Crit Burst Scaling' };
+  }
+  if (hero.splashRadius >= 1.1 || hero.armorPierce < 0.2) {
+    return { itemId: 'desolator', reason: 'Armor Shred Spike' };
+  }
+  if (hero.primaryAttribute === 'intelligence') {
+    return { itemId: 'octarine_core', reason: '-22% Ult Cooldown' };
+  }
+  return { itemId: 'monkey_king_bar', reason: 'Pierce + True Strike' };
+}
+
+export interface BatchUpgradeTarget {
+  towerId: number;
+  heroId: HeroId;
+  nextLevel: 2 | 3;
+  cost: number;
+  baseCost: number;
+  xpDiscount: number;
+}
+
+export function findBestBatchUpgradeTarget(
+  towers: Array<Pick<Tower, 'id' | 'heroId' | 'level' | 'xp'>>,
+  gold: number,
+): BatchUpgradeTarget | null {
+  let best: BatchUpgradeTarget | null = null;
+  for (const t of towers) {
+    if (t.level >= 3) continue;
+    const hero = HERO_BY_ID[t.heroId];
+    if (!hero) continue;
+    const baseCost = getUpgradeCost(hero, t.level);
+    const cost = getProRatedUpgradeCost(hero, t.level, t.xp);
+    if (baseCost === null || cost === null || cost > gold) continue;
+    const candidate: BatchUpgradeTarget = {
+      towerId: t.id,
+      heroId: t.heroId,
+      nextLevel: (t.level + 1) as 2 | 3,
+      cost,
+      baseCost,
+      xpDiscount: Math.max(0, baseCost - cost),
+    };
+    if (
+      !best ||
+      candidate.nextLevel < best.nextLevel ||
+      (candidate.nextLevel === best.nextLevel && candidate.cost < best.cost)
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   AGHANIM_SCEPTER_COST,
+  AGHANIM_SHARD_COST,
   BARRICADE_COST,
   CARAVAN_COST,
   CARAVAN_INCOME_PER_STACK,
@@ -24,12 +25,14 @@ import {
   MAP_GRID,
   MASTERY_NODE_LIST,
   MAX_CARAVAN_STACKS,
+  MOON_SHARD_COST,
   PARAGON_COST,
   PERK_LIST,
   resolveStageId,
   STAGE_BY_ID,
   STAGE_LIST,
   STAGES_BY_TIER,
+  TACTICAL_BLINK_RADIUS,
   TALENT_RESPEC_COST,
   TREE_CHOP_COST,
   VANGUARD_COST,
@@ -67,27 +70,41 @@ import {
   computeMasteryBonuses,
   computeMazeLanes,
   computeMutatorShardBonus,
+  computeSupportAuras,
+  countCoveredLaneTiles,
   createCreepInstance,
   createInitialGoldByWave,
   createWavePlan,
+  evaluateHeroDraftContext,
+  filterAndSortHeroes,
+  findBestBatchUpgradeTarget,
   getAvailableItemRecipes,
   getEffectiveStageLanes,
+  getHeroShardEffect,
+  getHeroTacticalTags,
   getItemSellValue,
   getNextWavePreview,
   getParagonSacrificeIds,
+  getProRatedUpgradeCost,
   getSellValue,
+  getSuggestedNextItem,
+  getSynergyPadHints,
+  getTowerScalingStacks,
   getUpgradeCost,
   getXpForNextLevel,
   isNightWave,
   isTileBuildable,
+  MAX_SCALING_STACKS,
   normalizeAngle,
   recordWaveGold,
   scaleCreepBounty,
   scaleWaveClearBonus,
   selectTowerTarget,
   stepTowerLocomotion,
+  SUPPORT_AURA_RADIUS,
   turnAngleTowards,
   validateStageDefinition,
+  type HeroDraftInsight,
 } from './rules';
 import { buildCustomStageDef, CUSTOM_STAGE_LIST, deleteCustomStage, registerCustomStage } from './stages';
 
@@ -2599,6 +2616,277 @@ test('all 5 Dire creep archetypes render upright articulated geometry cleanly un
     }
   }
 });
+
+test('hero selection optimization: tactical tags, wave counters, synergy insights, filtering, and pad coverage', () => {
+  const svenTags = getHeroTacticalTags(HERO_BY_ID.storm_knight);
+  assert.ok(svenTags.includes('aoe'));
+  assert.ok(svenTags.includes('control'));
+  assert.ok(svenTags.includes('pierce'));
+
+  const cmTags = getHeroTacticalTags(HERO_BY_ID.crystal_maiden);
+  assert.ok(cmTags.includes('true_sight'));
+  assert.ok(cmTags.includes('control'));
+  assert.ok(cmTags.includes('aoe'));
+
+  // With Sven + Lina deployed and upcoming Night Stalker + Siege wave, Crystal Maiden triggers Duo Synergy (with Lina) + True Sight counter
+  const cmInsight = evaluateHeroDraftContext(HERO_BY_ID.crystal_maiden, {
+    gold: 200,
+    deployedHeroIds: ['storm_knight', 'flame_weaver'],
+    attributeCounts: { strength: 1, agility: 0, intelligence: 1, universal: 0 },
+    nextWaveCreepTypes: ['wolf', 'siege'],
+  });
+  assert.equal(cmInsight.affordable, true);
+  assert.ok(cmInsight.readySynergies.length >= 1, 'Crystal Maiden detects ready Duo Synergy with Lina');
+  assert.ok(
+    cmInsight.waveCounterReasons.some((r) => r.includes('True Sight')),
+    'Crystal Maiden recommends True Sight counter vs Stalker',
+  );
+  assert.equal(cmInsight.nextAttrTierReached, 1, 'Advancing INT from 1 to 2 hits Tier I Resonance');
+
+  const insightsByHeroId: Partial<Record<(typeof HERO_LIST)[number]['id'], HeroDraftInsight>> = {};
+  for (const h of HERO_LIST) {
+    insightsByHeroId[h.id] = evaluateHeroDraftContext(h, {
+      gold: 130,
+      deployedHeroIds: ['storm_knight'],
+      attributeCounts: { strength: 1 },
+      nextWaveCreepTypes: ['wolf'],
+    });
+  }
+
+  const featuredSet = new Set(HERO_LIST.slice(0, 10).map((h) => h.id));
+  const pinnedSet = new Set(['axe', 'enigma'] as const);
+
+  const pinnedOnly = filterAndSortHeroes(HERO_LIST, {
+    featuredIds: featuredSet,
+    pinnedIds: new Set(pinnedSet),
+    attrFilter: 'pinned',
+    attackFilter: 'all',
+    tacticalFilter: 'all',
+    sortBy: 'default',
+    search: '',
+    insightsByHeroId,
+  });
+  assert.deepEqual(
+    pinnedOnly.map((h) => h.id),
+    ['axe', 'enigma'],
+  );
+
+  const trueSightAffordable = filterAndSortHeroes(HERO_LIST, {
+    featuredIds: featuredSet,
+    pinnedIds: new Set(),
+    attrFilter: 'all',
+    attackFilter: 'ranged',
+    tacticalFilter: 'true_sight',
+    sortBy: 'dps_per_gold',
+    search: '',
+    insightsByHeroId,
+  });
+  assert.ok(trueSightAffordable.length > 0);
+  assert.ok(trueSightAffordable.every((h) => h.trueSight && h.attackType === 'ranged'));
+
+  const synergyReady = filterAndSortHeroes(HERO_LIST, {
+    featuredIds: featuredSet,
+    pinnedIds: new Set(),
+    attrFilter: 'all',
+    attackFilter: 'all',
+    tacticalFilter: 'synergy',
+    sortBy: 'recommended',
+    search: '',
+    insightsByHeroId,
+  });
+  assert.ok(synergyReady.some((h) => h.id === 'earthwarden'));
+
+  // Ultimate name search ("Black Hole" finds Enigma)
+  const ultSearch = filterAndSortHeroes(HERO_LIST, {
+    featuredIds: featuredSet,
+    pinnedIds: new Set(),
+    attrFilter: 'all',
+    attackFilter: 'all',
+    tacticalFilter: 'all',
+    sortBy: 'default',
+    search: 'black hole',
+    insightsByHeroId,
+  });
+  assert.ok(ultSearch.some((h) => h.id === 'enigma'));
+
+  // Lane coverage and Duo Synergy pad hints on Stage 1
+  const svenPadCoverage = countCoveredLaneTiles(MAP_GRID, 2, 1, HERO_BY_ID.storm_knight.range);
+  assert.ok(svenPadCoverage >= 2, 'Pad adjacent to lane covers lane tiles');
+
+  const synergyHints = getSynergyPadHints(
+    MAP_GRID,
+    [{ heroId: 'storm_knight', col: 2, row: 1 }],
+    'earthwarden',
+  );
+  assert.ok(synergyHints.size > 0, 'Finds buildable pads near Sven that activate Earthshaker synergy');
+});
+
+test('pro-rated XP upgrade discount, Shard/MoonShard sell refund, and engine upgrade spend', () => {
+  const sven = HERO_BY_ID.storm_knight;
+  const fullLv2 = getUpgradeCost(sven, 1)!;
+  const xpNeeded = getXpForNextLevel(1)!;
+
+  assert.equal(getProRatedUpgradeCost(sven, 1, 0), fullLv2);
+  assert.equal(getProRatedUpgradeCost(sven, 3, 10), null);
+
+  // At 50% XP toward Lv2, cost drops linearly (~62.5% of full cost, up to 75% discount max at 100% XP)
+  const halfCost = getProRatedUpgradeCost(sven, 1, Math.floor(xpNeeded / 2))!;
+  assert.ok(halfCost < fullLv2 && halfCost >= 15);
+
+  // At >=100% XP, pro-rated cost hits max 75% discount or floor 15g
+  const nearlyDoneCost = getProRatedUpgradeCost(sven, 1, xpNeeded)!;
+  assert.equal(nearlyDoneCost, Math.max(15, Math.round(fullLv2 * 0.25)));
+
+  // getSellValue preserves 3-arg compatibility & accounts for Shard/MoonShard
+  const baseSell = getSellValue(sven, 1, []);
+  const shardSell = getSellValue(sven, 1, [], false, true, false);
+  const moonSell = getSellValue(sven, 3, [], true, true, true);
+  assert.equal(shardSell - baseSell, Math.round(AGHANIM_SHARD_COST * 0.7));
+  assert.ok(moonSell > shardSell);
+
+  // Engine upgrade consumes gold using pro-rated cost & resets xp
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 500;
+  assert.equal(engine.tryDeployHero('storm_knight', 2, 1), true);
+  const tower = engine.towers[0];
+  tower.xp = Math.floor(xpNeeded * 0.8);
+  const expectedCost = getProRatedUpgradeCost(sven, 1, tower.xp)!;
+  assert.ok(expectedCost < fullLv2);
+  const goldBefore = engine.gold;
+  engine.selectTower(tower.id);
+  assert.equal(engine.upgradeSelectedTower(), true);
+  assert.equal(tower.level, 2);
+  assert.equal(tower.xp, 0);
+  assert.equal(goldBefore - engine.gold, expectedCost);
+});
+
+test('Aghanim Shard, Moon Shard night immunity, Support Auras, and Scaling Stacks affect stats & cache safely', () => {
+  const sven = HERO_BY_ID.storm_knight;
+  const drow = HERO_BY_ID.frost_ranger;
+
+  // Shard kits specialize per hero archetype
+  const svenShard = getHeroShardEffect(sven);
+  assert.ok(svenShard.bonusSplashRadius > 0);
+  const drowShard = getHeroShardEffect(drow);
+  assert.equal(drowShard.grantTrueSight, true);
+
+  // Nightfall (-10% RNG) is bypassed by Moon Shard (+35% SPD, +0.35 RNG) and cache differentiates keys
+  const baseNight = calculateTowerStats(sven, 3, [], false, undefined, { isNightTime: true });
+  const shardNight = calculateTowerStats(sven, 3, [], false, undefined, {
+    isNightTime: true,
+    hasShard: true,
+  });
+  const moonNight = calculateTowerStats(sven, 3, [], false, undefined, {
+    isNightTime: true,
+    hasShard: true,
+    hasMoonShard: true,
+  });
+  assert.ok(shardNight.damage > baseNight.damage);
+  assert.ok(shardNight.splashRadius > baseNight.splashRadius);
+  assert.ok(moonNight.attackRate > shardNight.attackRate);
+  assert.ok(moonNight.range > shardNight.range + 0.35, 'Moon Shard adds +0.35 RNG and removes -10% night penalty');
+
+  // Scaling stacks: 1 per 8 kills + 1 per 2 ult casts, capped at MAX_SCALING_STACKS (15)
+  assert.equal(getTowerScalingStacks({ kills: 0, ultCasts: 0 }), 0);
+  assert.equal(getTowerScalingStacks({ kills: 16, ultCasts: 4 }), 4);
+  assert.equal(getTowerScalingStacks({ kills: 200, ultCasts: 50 }), MAX_SCALING_STACKS);
+
+  const zeroStacks = calculateTowerStats(drow, 1, [], false, undefined, { scalingStacks: 0 });
+  const tenStacks = calculateTowerStats(drow, 1, [], false, undefined, { scalingStacks: 10 });
+  assert.ok(tenStacks.damage > zeroStacks.damage);
+  assert.ok(tenStacks.attackRate > zeroStacks.attackRate);
+
+  // Support Auras: allies within SUPPORT_AURA_RADIUS (2.25) grant non-stacking attribute aura; distant allies do not
+  const aurasNear = computeSupportAuras([
+    { id: 1, heroId: 'storm_knight', col: 2, row: 1 }, // Strength Vanguard Aura
+    { id: 2, heroId: 'frost_ranger', col: 3, row: 1 }, // Agility Precision Aura (dist = 1 <= 2.25)
+    { id: 3, heroId: 'axe', col: 3, row: 2 }, // Another Strength near #2 -> should not double-stack Vanguard
+    { id: 4, heroId: 'zeus', col: 10, row: 7 }, // Far away -> receives 0 aura
+  ]);
+  const drowAura = aurasNear.get(2)!;
+  assert.deepEqual(drowAura.auraKinds, ['vanguard'], 'Receives Vanguard Aura without duplicate stacking');
+  assert.equal(drowAura.bonusAttackSpeedPct, 0.1, 'Vanguard Aura grants +10% SPD without duplicate stacking');
+  assert.equal(drowAura.bonusArmorPierce, 0.12, 'Vanguard Aura grants +12% Pierce');
+  assert.equal(aurasNear.get(4), undefined, 'Out-of-range tower receives no support aura');
+
+  // Engine integration: ultCasts increments on cast & getTowerSupportAura reflects nearby allies
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 2000;
+  engine.tryDeployHero('storm_knight', 2, 1);
+  engine.tryDeployHero('frost_ranger', 3, 1);
+  const tSven = engine.towers[0];
+  const tDrow = engine.towers[1];
+  assert.ok((engine.getTowerSupportAura(tSven.id)?.auraKinds.length ?? 0) >= 1);
+  assert.ok((engine.getTowerSupportAura(tDrow.id)?.bonusArmorPierce ?? 0) >= 0.12);
+  assert.equal(engine.castTowerUltimate(tSven.id), true);
+  assert.equal(tSven.ultCasts, 1);
+
+  engine.selectTower(tSven.id);
+  assert.equal(engine.upgradeSelectedTowerShard(), true);
+  assert.equal(tSven.hasShard, true);
+  assert.equal(engine.consumeMoonShardOnSelectedTower(), false, 'Moon Shard requires Lv3');
+  engine.upgradeSelectedTower(); // Lv2
+  engine.upgradeSelectedTower(); // Lv3
+  assert.equal(engine.consumeMoonShardOnSelectedTower(), true);
+  assert.equal(tSven.hasMoonShard, true);
+});
+
+test('Tactical Blink, Suggested Next Item, and Batch Upgrade Shortcut work end-to-end', () => {
+  // Suggested Next Item prioritizes Mythic recipe completion first
+  const mythicPick = getSuggestedNextItem(HERO_BY_ID.storm_knight, ['crystalys']);
+  assert.ok(mythicPick?.completesMythic, 'Suggests partner item that completes a Mythic forge');
+  const fullPick = getSuggestedNextItem(HERO_BY_ID.storm_knight, ['crystalys', 'desolator']);
+  assert.equal(fullPick, null);
+
+  // Batch upgrade prioritizes lowest level / cheapest pro-rated upgrade
+  const batchTarget = findBestBatchUpgradeTarget(
+    [
+      { id: 1, heroId: 'invoker', level: 2, xp: 0 },
+      { id: 2, heroId: 'frost_ranger', level: 1, xp: 0 },
+    ],
+    150,
+  );
+  assert.equal(batchTarget?.towerId, 2);
+  assert.equal(batchTarget?.nextLevel, 2);
+
+  // Engine Tactical Blink: free 0g move within TACTICAL_BLINK_RADIUS, blocked outside, resets on startNextWave
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 600;
+  assert.equal(engine.tryDeployHero('storm_knight', 2, 1), true);
+  const sven = engine.towers[0];
+  const goldAfterDeploy = engine.gold;
+
+  // Attempt blink outside range (2,1) -> (12,7) fails
+  engine.selectTower(sven.id);
+  assert.equal(engine.beginTacticalBlink(sven.id), true);
+  engine.handleTileClick(12, 7, 12.5, 7.5);
+  assert.equal(sven.col, 2);
+  assert.equal(sven.row, 1);
+
+  // Blink to adjacent pad (3,1) within TACTICAL_BLINK_RADIUS succeeds for 0g
+  assert.equal(engine.beginTacticalBlink(sven.id), true);
+  engine.handleTileClick(3, 1, 3.5, 1.5);
+  assert.equal(sven.col, 3);
+  assert.equal(sven.row, 1);
+  assert.equal(engine.gold, goldAfterDeploy, 'Tactical Blink costs 0g');
+  assert.equal(sven.blinkUsedThisWave, true);
+  assert.equal(engine.beginTacticalBlink(sven.id), false, 'Cannot blink twice in same wave');
+
+  // Next wave resets Tactical Blink cooldown
+  engine.startNextWave();
+  assert.equal(sven.blinkUsedThisWave, false);
+  assert.equal(engine.beginTacticalBlink(sven.id), true);
+
+  // Batch upgrade shortcut upgrades deployed Lv1 hero directly
+  engine.cancelActiveModes();
+  assert.equal(engine.upgradeLowestReadyTower(), true);
+  assert.equal(sven.level, 2);
+});
+
+
 
 
 

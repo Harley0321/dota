@@ -9,6 +9,7 @@ import {
 } from './achievements';
 import {
   AGHANIM_SCEPTER_COST,
+  AGHANIM_SHARD_COST,
   BARRICADE_COST,
   CARAVAN_COST,
   CARAVAN_INCOME_PER_STACK,
@@ -34,11 +35,13 @@ import {
   MASTERY_NODE_BY_ID,
   MAX_CARAVAN_STACKS,
   MERCENARY_SEND_COOLDOWN,
+  MOON_SHARD_COST,
   PARAGON_COST,
   PERK_BY_ID,
   RUNE_META,
   SPELL_BY_ID,
   STAGE_BY_ID,
+  TACTICAL_BLINK_RADIUS,
   TALENT_RESPEC_COST,
   TOTAL_WAVES,
   TREE_CHOP_COST,
@@ -63,15 +66,20 @@ import {
   computeMasteryBonuses,
   computeMazeLanes,
   computeMutatorShardBonus,
+  computeSupportAuras,
   createCreepInstance,
   createInitialGoldByWave,
   createWavePlan,
+  findBestBatchUpgradeTarget,
   getAvailableItemRecipes,
   getEffectiveStageLanes,
+  getHeroShardEffect,
   getItemSellValue,
   getNeutralCampSpots,
   getParagonSacrificeIds,
+  getProRatedUpgradeCost,
   getSellValue,
+  getTowerScalingStacks,
   getUpgradeCost,
   isNightWave,
   isTileBuildable,
@@ -83,6 +91,7 @@ import {
   turnAngleTowards,
   type MasteryBonuses,
   type TowerStatsContext,
+  type TowerSupportAuraSummary,
 } from './rules';
 import type {
   ActiveSynergyLink,
@@ -134,6 +143,7 @@ import type {
   TileKind,
   Tower,
   TowerAnalyticsEntry,
+  UpgradeRangePreview,
   VisualArc,
   WaveGoldEntry,
   WaveSpawnEntry,
@@ -327,6 +337,8 @@ export class GameEngine {
   public sandboxMode = false;
   public previewingWaveRoute = false;
   public relocatingTowerId: number | null = null;
+  public tacticalBlinkTowerId: number | null = null;
+  public upgradeRangePreview: UpgradeRangePreview | null = null;
   public choppingTreeMode = false;
   public summoningVanguardMode = false;
   public transferringItemSlot: { towerId: number; slotIdx: number } | null = null;
@@ -366,6 +378,7 @@ export class GameEngine {
   private effectiveLanesCache: GridCoord[][] | null = null;
   private masteryBonusesCache: MasteryBonuses | null = null;
   private towerSynergies = new Map<number, HeroSynergyDef[]>();
+  private towerSupportAuras = new Map<number, TowerSupportAuraSummary>();
   private blockedCreepIds = new Set<number>();
   private roshanDropToggle = false;
   private pendingSpawns: PendingSpawn[] = [];
@@ -617,6 +630,7 @@ export class GameEngine {
 
   public refreshSynergies() {
     this.towerSynergies = computeHeroSynergies(this.towers);
+    this.towerSupportAuras = computeSupportAuras(this.towers);
     this.attributeResonanceCounts = computeAttributeResonanceCounts(this.towers);
     const links: ActiveSynergyLink[] = [];
     for (const t of this.towers) {
@@ -649,6 +663,10 @@ export class GameEngine {
     this.activeSynergyLinks = links;
   }
 
+  public getTowerSupportAura(towerId: number): TowerSupportAuraSummary | undefined {
+    return this.towerSupportAuras.get(towerId);
+  }
+
   private rebuildTowerSpatialIndex() {
     this.towerByCoord.clear();
     for (let i = 0; i < this.towers.length; i++) {
@@ -667,6 +685,7 @@ export class GameEngine {
 
   private fillTowerStatsContext(tower: Tower, target: TowerStatsContext): TowerStatsContext {
     const hero = HERO_BY_ID[tower.heroId];
+    const aura = this.towerSupportAuras.get(tower.id);
     target.talentLv2 = tower.talentLv2;
     target.talentLv3 = tower.talentLv3;
     target.synergies = this.towerSynergies.get(tower.id);
@@ -679,6 +698,14 @@ export class GameEngine {
       HERO_ULTIMATES[tower.heroId].duration > 0 && tower.ultActiveTimer > 0;
     target.isParagon = Boolean(tower.isParagon);
     target.hasScepter = Boolean(tower.hasScepter);
+    target.hasShard = Boolean(tower.hasShard);
+    target.hasMoonShard = Boolean(tower.hasMoonShard);
+    target.supportAuraDmgPct = aura?.bonusDamagePct ?? 0;
+    target.supportAuraSpdPct = aura?.bonusAttackSpeedPct ?? 0;
+    target.supportAuraRange = aura?.bonusRange ?? 0;
+    target.supportAuraPierce = aura?.bonusArmorPierce ?? 0;
+    target.supportAuraUltCdrPct = aura?.ultCdrPct ?? 0;
+    target.scalingStacks = getTowerScalingStacks(tower);
     target.attributeResonanceCount = hero
       ? this.attributeResonanceCounts[hero.primaryAttribute]
       : 0;
@@ -907,6 +934,8 @@ export class GameEngine {
     this.selectedCreepId = null;
     this.targetingSpell = null;
     this.relocatingTowerId = null;
+    this.tacticalBlinkTowerId = null;
+    this.upgradeRangePreview = null;
     this.choppingTreeMode = false;
     this.summoningVanguardMode = false;
     this.placingBarricadeMode = false;
@@ -1096,11 +1125,15 @@ export class GameEngine {
     this.targetingSpell = null;
     this.selectedTowerId = null;
     this.selectedCreepId = null;
+    this.upgradeRangePreview = null;
     this.selectedBuildHero = heroId;
   }
 
   public selectTower(towerId: number | null) {
     this.selectedTowerId = towerId;
+    if (this.upgradeRangePreview && this.upgradeRangePreview.towerId !== towerId) {
+      this.upgradeRangePreview = null;
+    }
     if (towerId !== null) {
       this.selectedBuildHero = null;
       this.selectedCreepId = null;
@@ -1108,10 +1141,15 @@ export class GameEngine {
     }
   }
 
+  public setUpgradeRangePreview(preview: UpgradeRangePreview | null) {
+    this.upgradeRangePreview = preview;
+  }
+
   public selectCreep(creepId: number | null) {
     this.selectedCreepId = creepId;
     if (creepId !== null) {
       this.selectedTowerId = null;
+      this.upgradeRangePreview = null;
       this.targetingSpell = null;
     }
   }
@@ -1337,6 +1375,7 @@ export class GameEngine {
   public cancelActiveModes() {
     this.targetingSpell = null;
     this.relocatingTowerId = null;
+    this.tacticalBlinkTowerId = null;
     this.choppingTreeMode = false;
     this.summoningVanguardMode = false;
     this.placingBarricadeMode = false;
@@ -1347,6 +1386,7 @@ export class GameEngine {
     return Boolean(
       this.targetingSpell ||
         this.relocatingTowerId !== null ||
+        this.tacticalBlinkTowerId !== null ||
         this.choppingTreeMode ||
         this.summoningVanguardMode ||
         this.placingBarricadeMode ||
@@ -1387,9 +1427,13 @@ export class GameEngine {
       return;
     }
 
-    // Priority 6: Relocate Hero
+    // Priority 6: Relocate Hero or Free Tactical Blink
+    if (this.tacticalBlinkTowerId !== null) {
+      this.tryRelocateTowerTo(this.tacticalBlinkTowerId, col, row, true);
+      return;
+    }
     if (this.relocatingTowerId !== null) {
-      this.tryRelocateTowerTo(this.relocatingTowerId, col, row);
+      this.tryRelocateTowerTo(this.relocatingTowerId, col, row, false);
       return;
     }
 
@@ -1655,12 +1699,13 @@ export class GameEngine {
     }
   }
 
-  public upgradeSelectedTower(): boolean {
-    const tower = this.getTowerById(this.selectedTowerId);
+  public upgradeTowerById(towerId: number): boolean {
+    const tower = this.getTowerById(towerId);
     if (!tower) return false;
     const hero = HERO_BY_ID[tower.heroId];
-    const cost = getUpgradeCost(hero, tower.level);
-    if (cost === null) {
+    const baseCost = getUpgradeCost(hero, tower.level);
+    const cost = getProRatedUpgradeCost(hero, tower.level, tower.xp);
+    if (cost === null || baseCost === null) {
       this.setStatus(`${hero.name} is already max Level 3.`);
       return false;
     }
@@ -1668,11 +1713,33 @@ export class GameEngine {
       this.setStatus(`Need ${cost}g to upgrade ${hero.name}.`);
       return false;
     }
+    const xpSaved = Math.max(0, baseCost - cost);
     this.gold -= cost;
     tower.goldInvested += cost;
     tower.xp = 0;
     this.triggerTowerLevelUp(tower, (tower.level + 1) as 2 | 3, false);
+    if (xpSaved > 0) {
+      this.setStatus(
+        `${hero.name} ascended to Lv${tower.level} for ${cost}g (XP saved -${xpSaved}g)!`,
+        2.5,
+      );
+    }
     return true;
+  }
+
+  public upgradeSelectedTower(): boolean {
+    if (this.selectedTowerId === null) return false;
+    return this.upgradeTowerById(this.selectedTowerId);
+  }
+
+  public upgradeLowestReadyTower(): boolean {
+    if (this.phase !== 'playing') return false;
+    const target = findBestBatchUpgradeTarget(this.towers, this.gold);
+    if (!target) {
+      this.setStatus('No Lv1/Lv2 hero ready to upgrade with current gold.');
+      return false;
+    }
+    return this.upgradeTowerById(target.towerId);
   }
 
   public selectTowerTalent(towerId: number, level: 2 | 3, branch: TalentBranchChoice): boolean {
@@ -1740,6 +1807,97 @@ export class GameEngine {
       `Aghanim's Scepter forged on ${hero.name} (+24% DMG, +18% SPD, +0.45 RNG, Ultimate Empowered)!`,
       2.6,
     );
+    return true;
+  }
+
+  public upgradeSelectedTowerShard(): boolean {
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower) return false;
+    const hero = HERO_BY_ID[tower.heroId];
+    if (tower.hasShard) {
+      this.setStatus(`${hero.name} already carries Aghanim's Shard.`);
+      return false;
+    }
+    if (!canAfford(this.gold, AGHANIM_SHARD_COST)) {
+      this.setStatus(`Need ${AGHANIM_SHARD_COST}g for Aghanim's Shard.`);
+      return false;
+    }
+    this.gold -= AGHANIM_SHARD_COST;
+    tower.hasShard = true;
+    tower.goldInvested += AGHANIM_SHARD_COST;
+    const shard = getHeroShardEffect(hero);
+    const cx = tower.col + 0.5;
+    const cy = tower.row + 0.5;
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 0.18,
+      maxRadius: 1.25,
+      color: '#22d3ee',
+      life: 0.42,
+      maxLife: 0.42,
+    });
+    this.emitParticles(cx, cy, '#22d3ee', 20, 2.7);
+    this.pushFloatingText({
+      x: cx,
+      y: cy - 0.44,
+      vy: -1.0,
+      text: `SHARD: ${shard.name.toUpperCase()}!`,
+      color: '#67e8f9',
+      kind: 'spell',
+      life: 1.0,
+      maxLife: 1.0,
+      scale: 0.98,
+    });
+    gameAudio.playUpgrade();
+    this.setStatus(`Aghanim's Shard equipped on ${hero.name}: ${shard.shortEffect}!`, 2.6);
+    return true;
+  }
+
+  public consumeMoonShardOnSelectedTower(): boolean {
+    const tower = this.getTowerById(this.selectedTowerId);
+    if (!tower) return false;
+    const hero = HERO_BY_ID[tower.heroId];
+    if (tower.level < 3) {
+      this.setStatus(`${hero.name} must reach Level 3 to consume Moon Shard.`);
+      return false;
+    }
+    if (tower.hasMoonShard) {
+      this.setStatus(`${hero.name} already absorbed a Moon Shard.`);
+      return false;
+    }
+    if (!canAfford(this.gold, MOON_SHARD_COST)) {
+      this.setStatus(`Need ${MOON_SHARD_COST}g to consume Moon Shard.`);
+      return false;
+    }
+    this.gold -= MOON_SHARD_COST;
+    tower.hasMoonShard = true;
+    tower.goldInvested += MOON_SHARD_COST;
+    const cx = tower.col + 0.5;
+    const cy = tower.row + 0.5;
+    this.shockwaves.push({
+      x: cx,
+      y: cy,
+      radius: 0.2,
+      maxRadius: 1.5,
+      color: '#c084fc',
+      life: 0.48,
+      maxLife: 0.48,
+    });
+    this.emitParticles(cx, cy, '#d8b4fe', 24, 3.0);
+    this.pushFloatingText({
+      x: cx,
+      y: cy - 0.48,
+      vy: -1.05,
+      text: 'MOON SHARD ABSORBED!',
+      color: '#e9d5ff',
+      kind: 'spell',
+      life: 1.05,
+      maxLife: 1.05,
+      scale: 1.02,
+    });
+    gameAudio.playLevelUp(3);
+    this.setStatus(`${hero.name} consumed Moon Shard (+35% SPD, +0.35 RNG, Night Vision)!`, 2.6);
     return true;
   }
 
@@ -1817,6 +1975,7 @@ export class GameEngine {
     tower.ultMaxCooldown = actualCd;
     tower.ultCooldown = actualCd;
     tower.ultCastTimer = 0.72;
+    tower.ultCasts = (tower.ultCasts ?? 0) + 1;
     tower.recoil = 1;
 
     const tx = tower.col + 0.5;
@@ -2146,14 +2305,44 @@ export class GameEngine {
     return true;
   }
 
-  private tryRelocateTowerTo(towerId: number, col: number, row: number): boolean {
+  public beginTacticalBlink(towerId: number): boolean {
+    if (this.phase !== 'playing') return false;
+    const tower = this.getTowerById(towerId);
+    if (!tower) return false;
+    if (tower.blinkUsedThisWave) {
+      this.setStatus(`${HERO_BY_ID[tower.heroId].name} already used Tactical Blink this wave.`);
+      return false;
+    }
+    this.cancelActiveModes();
+    this.tacticalBlinkTowerId = towerId;
+    this.setStatus(
+      `Tactical Blink (0g): Click an open pad within ${TACTICAL_BLINK_RADIUS} tiles of ${HERO_BY_ID[tower.heroId].name}!`,
+      2.8,
+    );
+    return true;
+  }
+
+  private tryRelocateTowerTo(
+    towerId: number,
+    col: number,
+    row: number,
+    isFreeBlink = false,
+  ): boolean {
     const tower = this.getTowerById(towerId);
     this.relocatingTowerId = null;
+    this.tacticalBlinkTowerId = null;
     if (!tower) return false;
     const grid = this.getEffectiveGrid();
     if (!isTileBuildable(grid, col, row, this.towers)) {
       this.setStatus('Target tile is not an open stone pad.');
       return false;
+    }
+    if (isFreeBlink) {
+      const dist = Math.hypot(col - tower.col, row - tower.row);
+      if (dist > TACTICAL_BLINK_RADIUS) {
+        this.setStatus(`Tactical Blink range is ${TACTICAL_BLINK_RADIUS} tiles max.`);
+        return false;
+      }
     }
     if (
       this.isOpenMazing() &&
@@ -2169,11 +2358,15 @@ export class GameEngine {
       this.setStatus('Cannot relocate there — would seal the creep path!');
       return false;
     }
-    if (!canAfford(this.gold, HERO_RELOCATE_COST)) {
-      this.setStatus(`Need ${HERO_RELOCATE_COST}g to relocate.`);
-      return false;
+    if (!isFreeBlink) {
+      if (!canAfford(this.gold, HERO_RELOCATE_COST)) {
+        this.setStatus(`Need ${HERO_RELOCATE_COST}g to relocate.`);
+        return false;
+      }
+      this.gold -= HERO_RELOCATE_COST;
+    } else {
+      tower.blinkUsedThisWave = true;
     }
-    this.gold -= HERO_RELOCATE_COST;
     tower.col = col;
     tower.row = row;
     tower.moveOffsetX = 0;
@@ -2187,9 +2380,13 @@ export class GameEngine {
       this.invalidateBoardCaches();
       this.repathActiveCreeps();
     }
-    this.emitParticles(col + 0.5, row + 0.5, '#38bdf8', 16, 2.4);
+    this.emitParticles(col + 0.5, row + 0.5, isFreeBlink ? '#22d3ee' : '#38bdf8', 18, 2.5);
     gameAudio.playPlaceHero();
-    this.setStatus(`Relocated ${HERO_BY_ID[tower.heroId].name}!`);
+    this.setStatus(
+      isFreeBlink
+        ? `Tactical Blink: ${HERO_BY_ID[tower.heroId].name} repositioned for free!`
+        : `Relocated ${HERO_BY_ID[tower.heroId].name}!`,
+    );
     return true;
   }
 
@@ -2827,7 +3024,14 @@ export class GameEngine {
     if (idx === -1) return false;
     const tower = this.towers[idx];
     const hero = HERO_BY_ID[tower.heroId];
-    const refund = getSellValue(hero, tower.level, tower.items, Boolean(tower.hasScepter));
+    const refund = getSellValue(
+      hero,
+      tower.level,
+      tower.items,
+      Boolean(tower.hasScepter),
+      Boolean(tower.hasShard),
+      Boolean(tower.hasMoonShard),
+    );
     this.gold += refund;
     this.towers.splice(idx, 1);
     this.towerById.delete(tower.id);
@@ -2890,6 +3094,9 @@ export class GameEngine {
     this.apopalypseGapTimer = 0;
     this.wave += 1;
     this.waveActive = true;
+    for (const t of this.towers) {
+      t.blinkUsedThisWave = false;
+    }
 
     if (earlyBonus > 0) {
       this.gold += earlyBonus;
@@ -3735,7 +3942,9 @@ export class GameEngine {
 
           const shieldMult =
             (hero.shieldMultiplier ?? 1) + (this.activePerks.includes('siege_breaker') ? 0.35 : 0);
-          const poisonDps = this.activePerks.includes('venomous_blades') ? 14 : 0;
+          const shardPoisonDps = tower.hasShard ? getHeroShardEffect(hero).poisonDps : 0;
+          const poisonDps =
+            (this.activePerks.includes('venomous_blades') ? 14 : 0) + shardPoisonDps;
 
           if (hero.attackType === 'melee') {
             this.resolveMeleeStrike(tower, bestTarget, stats, dmg, isCrit, hero, shieldMult, poisonDps);
@@ -4593,6 +4802,12 @@ export class GameEngine {
         items: [...t.items],
         activeSynergies: [...t.activeSynergies],
         isParagon: Boolean(t.isParagon),
+        col: t.col,
+        row: t.row,
+        xp: t.xp,
+        hasShard: Boolean(t.hasShard),
+        hasMoonShard: Boolean(t.hasMoonShard),
+        ultCasts: t.ultCasts ?? 0,
       };
     });
 
@@ -4635,6 +4850,7 @@ export class GameEngine {
       selectedTower: selectedTower ? { ...selectedTower, items: [...selectedTower.items] } : null,
       targetingSpell: this.targetingSpell,
       relocatingTowerId: this.relocatingTowerId,
+      tacticalBlinkTowerId: this.tacticalBlinkTowerId,
       choppingTreeMode: this.choppingTreeMode,
       summoningVanguardMode: this.summoningVanguardMode,
       transferringItemSlot: this.transferringItemSlot ? { ...this.transferringItemSlot } : null,
