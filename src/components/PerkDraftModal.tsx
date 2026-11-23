@@ -23,16 +23,16 @@ export const PerkDraftModal: React.FC<PerkDraftModalProps> = React.memo(
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="perk-draft-title"
         data-testid="perk-draft-modal"
       >
-        <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-amber-400/50 bg-[#101622] p-4 sm:p-6 text-slate-100 shadow-2xl">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/45 bg-amber-500/15">
+        <div className="animate-modal-in max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-amber-400/45 bg-[#0f1522]/96 p-4 sm:p-6 text-slate-100 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/45 bg-amber-500/15">
                 <Sparkles className="h-5 w-5 text-amber-300" aria-hidden="true" />
               </div>
               <div>
@@ -47,7 +47,7 @@ export const PerkDraftModal: React.FC<PerkDraftModalProps> = React.memo(
                 </p>
               </div>
             </div>
-            <span className="font-mono-num rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-amber-300">
+            <span className="font-mono-num rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1 text-xs font-semibold text-amber-300">
               Owned: {activePerks.length}
             </span>
           </div>
@@ -63,17 +63,12 @@ export const PerkDraftModal: React.FC<PerkDraftModalProps> = React.memo(
                   type="button"
                   data-testid={`perk-choice-${perkId}`}
                   onClick={() => onPickPerk(perkId)}
-                  className="group relative flex flex-col justify-between rounded-xl border border-slate-700/90 bg-[#0b1019] p-4 text-left transition-colors hover:border-amber-400 hover:bg-[#141d2e] focus-visible:outline-2 focus-visible:outline-amber-300 cursor-pointer"
+                  className="group relative flex flex-col justify-between rounded-xl border border-slate-700/85 bg-[#0b1019] p-4 text-left transition-all hover:border-amber-400 hover:bg-[#141d2e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
                 >
-                  <span
-                    className="pointer-events-none absolute inset-x-0 top-0 h-1 rounded-t-xl"
-                    style={{ backgroundColor: def.accentColor }}
-                    aria-hidden="true"
-                  />
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                        className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
                         style={{
                           borderColor: `${def.accentColor}66`,
                           color: def.accentColor,
@@ -93,7 +88,7 @@ export const PerkDraftModal: React.FC<PerkDraftModalProps> = React.memo(
                     </p>
                   </div>
 
-                  <div className="mt-4 inline-flex items-center justify-center rounded-md bg-amber-500/15 border border-amber-400/40 px-3 py-1.5 text-xs font-bold text-amber-200 group-hover:bg-amber-500 group-hover:text-slate-950 transition-colors">
+                  <div className="mt-4 inline-flex items-center justify-center rounded-lg bg-amber-500/15 border border-amber-400/40 px-3 py-1.5 text-xs font-bold text-amber-200 group-hover:bg-amber-500 group-hover:text-slate-950 transition-colors">
                     Select {def.name}
                   </div>
                 </button>

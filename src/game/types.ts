@@ -512,6 +512,8 @@ export interface Tower {
   disabledTimer: number; // Silenced/stunned by boss skills
   angle: number;
   recoil: number; // 0..1 animation decay
+  attackSeq?: number; // increments each attack for alternating swings/casts
+  ultCastTimer?: number; // burst ultimate cast animation decay
   targetPriority: TargetPriority;
   activeTargetId?: number | null;
   kills: number;

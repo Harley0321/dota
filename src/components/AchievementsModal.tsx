@@ -46,7 +46,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = React.memo(({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="achievements-modal-title"
@@ -54,11 +54,11 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = React.memo(({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-amber-500/35 bg-[#101622] text-slate-100 shadow-2xl">
+      <div className="animate-modal-in flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-amber-500/40 bg-[#0f1522]/96 text-slate-100 shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-400/40 bg-amber-500/15">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15">
               <Trophy className="h-5 w-5 text-amber-300" aria-hidden="true" />
             </div>
             <div>
@@ -78,7 +78,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = React.memo(({
             type="button"
             onClick={onClose}
             aria-label="Close achievements dialog"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

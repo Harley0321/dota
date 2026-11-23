@@ -522,15 +522,15 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
         paddingRight: 'max(0.375rem, env(safe-area-inset-right, 0px))',
       }}
     >
-      {/* Compact Top Perimeter Bar (Strictly 1 row on mobile & tablet) */}
+      {/* Compact Top Perimeter Bar */}
       <div className="relative flex flex-col gap-1">
-        <div className="flex flex-nowrap items-center justify-between gap-1 sm:gap-2">
-          {/* Top-Left Readouts + D3 Gold Income Chart */}
-          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink">
-            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2.5 rounded-md border border-amber-500/25 bg-[#0c1018]/92 px-1.5 sm:px-2.5 py-1 shadow-md shrink-0">
+        <div className="flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2">
+          {/* Top-Left Telemetry Readouts + D3 Gold Income Chart + Day/Night */}
+          <div className="flex items-center gap-1.5 min-w-0 shrink">
+            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2.5 rounded-lg border border-slate-700/80 bg-[#0b1019]/94 px-1.5 sm:px-3 py-1 sm:py-1.5 shadow-lg backdrop-blur-sm shrink-0">
               {/* Ancient HP */}
               <div className="flex items-center gap-1 sm:gap-1.5">
-                <svg viewBox="0 0 24 24" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
                   <polygon
                     points="12,2 20,12 12,22 4,12"
                     fill={hpCritical ? '#ef4444' : '#10b981'}
@@ -539,7 +539,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   />
                 </svg>
                 <div className="flex items-baseline gap-1 leading-none">
-                  <span className="hidden lg:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <span className="hidden lg:inline text-[10px] font-semibold tracking-wide text-slate-400">
                     Ancient
                   </span>
                   <span
@@ -556,7 +556,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
               {/* Gold */}
               <div className="flex items-center gap-1 sm:gap-1.5">
-                <svg viewBox="0 0 24 24" className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
                   <circle
                     cx="12"
                     cy="12"
@@ -568,7 +568,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   <circle cx="12" cy="12" r="4.5" fill="none" stroke="#78350f" strokeWidth="1.5" />
                 </svg>
                 <div className="flex items-baseline gap-1 leading-none">
-                  <span className="hidden lg:inline text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <span className="hidden lg:inline text-[10px] font-semibold tracking-wide text-slate-400">
                     Gold
                   </span>
                   <span className="font-mono-num text-[11px] sm:text-xs xl:text-sm font-bold text-amber-300 hud-text-stroke">
@@ -585,7 +585,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   <span
                     data-testid="active-mode-badge"
                     title={`${activeMode.name}: ${activeMode.rulesHint}`}
-                    className="hidden lg:inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap"
+                    className="hidden lg:inline-flex items-center rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-100 whitespace-nowrap"
                     style={{ borderColor: `${activeMode.badgeColor}88` }}
                   >
                     {activeMode.shortName}
@@ -594,11 +594,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 <span
                   data-testid="active-stage-badge"
                   title={`${activeStage.name} (${activeStage.inspiredBy})`}
-                  className="hidden xl:inline text-[10px] font-bold tracking-wide text-amber-300/90 uppercase"
+                  className="hidden xl:inline text-[10.5px] font-semibold text-amber-300/90"
                 >
                   {activeStage.shortName} ·
                 </span>
-                <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                <span className="text-[10px] font-semibold tracking-wide text-slate-400">
                   <span className="lg:hidden">W</span>
                   <span className="hidden lg:inline">Wave</span>
                 </span>
@@ -613,11 +613,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   <div
                     data-testid="supply-cap-badge"
                     title={`${activeMode.shortName} Hero Supply Cap: ${hud.towersCount} of ${hud.maxTowers}`}
-                    className={`flex items-baseline gap-1 leading-none font-mono-num text-[10px] sm:text-xs font-bold ${
+                    className={`flex items-baseline gap-1 leading-none font-mono-num text-[11px] sm:text-xs font-bold ${
                       supplyCapped ? 'text-rose-300' : 'text-purple-300'
                     }`}
                   >
-                    <span className="hidden md:inline text-[9px] font-semibold uppercase text-slate-400">
+                    <span className="hidden md:inline text-[10px] font-semibold text-slate-400">
                       Cap
                     </span>
                     <span>
@@ -631,7 +631,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
               {/* Kills */}
               <div className="hidden md:flex items-baseline gap-1 leading-none">
-                <span className="text-[9px] font-semibold tracking-wider text-slate-400 uppercase">
+                <span className="text-[10px] font-semibold tracking-wide text-slate-400">
                   Slain
                 </span>
                 <span className="font-mono-num text-xs xl:text-sm font-bold text-slate-200 hud-text-stroke">
@@ -645,16 +645,16 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               <div
                 data-testid="battle-game-clock"
                 aria-label={`Battle clock ${formattedClock}${isFastForward ? `, ${isTurbo ? 'turbo 3x' : 'fast forward 2x'} active` : ''}`}
-                className="hidden sm:flex items-center gap-1 sm:gap-1.5 leading-none"
+                className="hidden sm:flex items-center gap-1.5 leading-none"
               >
                 <Clock
-                  className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${
+                  className={`h-3.5 w-3.5 shrink-0 ${
                     isTurbo ? 'text-rose-300' : isFastForward ? 'text-amber-300' : 'text-slate-400'
                   }`}
                   aria-hidden="true"
                 />
                 <span
-                  className={`font-mono-num text-[11px] sm:text-xs xl:text-sm font-bold hud-text-stroke ${
+                  className={`font-mono-num text-xs xl:text-sm font-bold hud-text-stroke ${
                     isTurbo ? 'text-rose-300' : isFastForward ? 'text-amber-300' : 'text-slate-200'
                   }`}
                 >
@@ -667,14 +667,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     role="status"
                     aria-live="polite"
                     title={`${isTurbo ? 'Turbo' : 'Fast Forward'} mode active (${hud.speedMultiplier}x simulation speed)`}
-                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
                       isTurbo
-                        ? 'border-rose-400/70 bg-rose-500/20 text-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.35)]'
-                        : 'border-amber-400/60 bg-amber-500/20 text-amber-300 shadow-[0_0_8px_rgba(245,158,11,0.3)]'
+                        ? 'border-rose-400/70 bg-rose-500/20 text-rose-200'
+                        : 'border-amber-400/60 bg-amber-500/20 text-amber-300'
                     }`}
                   >
                     <FastForward
-                      className={`h-2.5 w-2.5 sm:h-3 sm:w-3 animate-pulse shrink-0 ${
+                      className={`h-3 w-3 shrink-0 ${
                         isTurbo ? 'text-rose-300' : 'text-amber-300'
                       }`}
                       aria-hidden="true"
@@ -688,12 +688,12 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               </div>
             </div>
 
-            <div className="hidden 2xl:block shrink-0">
+            <div className="hidden xl:block shrink-0">
               <GoldIncomeHud goldByWave={hud.goldByWave} currentWave={hud.wave} />
             </div>
 
-            {/* Day/Night Cycle & World Buffs Pill (Desktop >= xl) */}
-            <div className="pointer-events-auto hidden xl:flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-bold shadow-md shrink-0">
+            {/* Day/Night Cycle & World Buffs (Desktop >= xl) */}
+            <div className="pointer-events-auto hidden xl:flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#0b1019]/94 px-2.5 py-1.5 text-[11px] font-semibold shadow-lg backdrop-blur-sm shrink-0">
               <span
                 data-testid="day-night-badge"
                 title={
@@ -706,9 +706,9 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 }`}
               >
                 {hud.isNightTime ? (
-                  <Moon className="h-3 w-3" aria-hidden="true" />
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
-                  <Sun className="h-3 w-3" aria-hidden="true" />
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 <span>{hud.isNightTime ? 'Night -10%' : 'Day +8%'}</span>
               </span>
@@ -717,9 +717,9 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 <span
                   data-testid="aegis-charge-badge"
                   title={`Aegis Charges: ${hud.aegisCharges} (Blocks fatal Ancient breach)`}
-                  className="inline-flex items-center gap-0.5 border-l border-slate-700 pl-1.5 text-yellow-300 font-mono-num"
+                  className="inline-flex items-center gap-1 border-l border-slate-700 pl-2 text-yellow-300 font-mono-num"
                 >
-                  <Shield className="h-3 w-3" aria-hidden="true" />
+                  <Shield className="h-3.5 w-3.5" aria-hidden="true" />
                   Aegis x{hud.aegisCharges}
                 </span>
               )}
@@ -727,32 +727,32 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               {hud.caravanCount > 0 && (
                 <span
                   title={`Citadel Caravans: +${hud.caravanIncomePerWave}g each wave cleared`}
-                  className="border-l border-slate-700 pl-1.5 text-emerald-300 font-mono-num"
+                  className="border-l border-slate-700 pl-2 text-emerald-300 font-mono-num"
                 >
                   +{hud.caravanIncomePerWave}g/W
                 </span>
               )}
 
               {hud.activeRuneBuffs.doubleDamage > 0 && (
-                <span className="border-l border-slate-700 pl-1.5 text-sky-300 font-mono-num">
+                <span className="border-l border-slate-700 pl-2 text-sky-300 font-mono-num">
                   DD {hud.activeRuneBuffs.doubleDamage.toFixed(0)}s
                 </span>
               )}
               {hud.activeRuneBuffs.haste > 0 && (
-                <span className="border-l border-slate-700 pl-1.5 text-rose-300 font-mono-num">
+                <span className="border-l border-slate-700 pl-2 text-rose-300 font-mono-num">
                   Haste {hud.activeRuneBuffs.haste.toFixed(0)}s
                 </span>
               )}
               {hud.activeRuneBuffs.arcane > 0 && (
-                <span className="border-l border-slate-700 pl-1.5 text-purple-300 font-mono-num">
+                <span className="border-l border-slate-700 pl-2 text-purple-300 font-mono-num">
                   Arc {hud.activeRuneBuffs.arcane.toFixed(0)}s
                 </span>
               )}
             </div>
           </div>
 
-          {/* Top-Right Compact Utility Controls */}
-          <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1 rounded-md border border-slate-700/80 bg-[#0c1018]/92 p-0.5 sm:p-1 shadow-md shrink-0">
+          {/* Top-Right Grouped Utility Controls */}
+          <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1 rounded-xl border border-slate-700/75 bg-[#0b1019]/92 p-0.5 sm:p-1 shadow-xl backdrop-blur-md shrink-0">
           <button
             type="button"
             tabIndex={-1}
@@ -764,18 +764,15 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             aria-label={`Cycle battle speed, currently ${hud.speedMultiplier}x`}
             aria-pressed={isFastForward}
             title={`Battle Speed ${hud.speedMultiplier}x — click to cycle 1x / 2x / 3x`}
-            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               isTurbo
                 ? 'bg-rose-500 text-slate-950 ring-1 ring-rose-300/80 shadow-[0_0_10px_rgba(244,63,94,0.35)]'
                 : isFastForward
                   ? 'bg-amber-500 text-slate-950 ring-1 ring-amber-300/80 shadow-[0_0_10px_rgba(245,158,11,0.35)]'
-                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+                  : 'bg-slate-800/85 text-slate-200 hover:bg-slate-700'
             }`}
           >
-            <FastForward
-              className={`h-3 w-3 ${isFastForward ? 'animate-pulse' : ''}`}
-              aria-hidden="true"
-            />
+            <FastForward className="h-3 w-3" aria-hidden="true" />
             <span className="font-mono-num">{hud.speedMultiplier}x</span>
             {isFastForward && (
               <span className="hidden 2xl:inline text-[9px] font-extrabold uppercase tracking-wider">
@@ -799,15 +796,17 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 ? 'Auto-Wave ON [A] — Next wave launches automatically after 1.8s'
                 : 'Auto-Wave OFF [A] — Click to enable quick automatic waves'
             }
-            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex h-6 sm:h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               hud.autoWave
                 ? 'bg-emerald-500 text-slate-950 ring-1 ring-emerald-300/70'
-                : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                : 'bg-slate-800/85 text-slate-300 hover:bg-slate-700 hover:text-white'
             }`}
           >
             <Repeat className="h-3 w-3" aria-hidden="true" />
             <span className="hidden xl:inline">Auto</span>
           </button>
+
+          <div className="hidden sm:block h-4 w-px bg-slate-700/70 mx-0.5" aria-hidden="true" />
 
           {/* Compact Mobile & Tablet (< xl) Tactics Drawer Toggle */}
           <button
@@ -821,10 +820,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               setTacticsDrawerOpen((prev) => !prev);
               setMoreMenuOpen(false);
             }}
-            className={`xl:hidden inline-flex h-6 sm:h-7 items-center gap-1 rounded px-1.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`xl:hidden inline-flex h-6 sm:h-7 items-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               tacticsDrawerOpen || hasInteractiveMode || hud.enrageNextWave
                 ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60'
-                : 'bg-slate-800/90 text-sky-200 hover:bg-slate-700'
+                : 'bg-slate-800/85 text-sky-200 hover:bg-slate-700'
             }`}
           >
             <Wrench className="h-3 w-3" aria-hidden="true" />
@@ -841,10 +840,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label="Open DPS Analytics & Sandbox Lab"
             title="Live DPS Leaderboard, Perks & Sandbox Lab"
-            className={`hidden xl:inline-flex h-7 items-center gap-1 rounded px-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`hidden xl:inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               hud.sandboxMode
                 ? 'bg-purple-500/25 text-purple-200 ring-1 ring-purple-400/60'
-                : 'bg-slate-800/90 text-sky-200 hover:bg-slate-700'
+                : 'bg-slate-800/85 text-sky-200 hover:bg-slate-700'
             }`}
           >
             <BarChart3 className="h-3 w-3 text-sky-300" aria-hidden="true" />
@@ -861,7 +860,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={`Open Citadel Mastery Tree (${hud.masteryShards} shards)`}
             title={`Citadel Mastery Tree (${hud.masteryShards} Shards)`}
-            className="hidden xl:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded-lg bg-slate-800/85 px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
             <span className="hidden 2xl:inline">Mastery</span>
@@ -879,7 +878,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={`View achievements (${unlockedCount} of ${totalAchievements} unlocked)`}
             title={`Achievements (${unlockedCount}/${totalAchievements})`}
-            className="hidden xl:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded-lg bg-slate-800/85 px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <Trophy className="h-3 w-3 text-amber-300" aria-hidden="true" />
             <span className="font-mono-num text-[11px]">
@@ -896,11 +895,13 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label="Open Arcane Forge image studio"
             title="Arcane Forge Hero Portrait Studio"
-            className="hidden xl:inline-flex h-7 items-center gap-1 rounded bg-slate-800/90 px-1.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded-lg bg-slate-800/85 px-2 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             <span className="hidden 2xl:inline">Forge</span>
           </button>
+
+          <div className="hidden xl:block h-4 w-px bg-slate-700/70 mx-0.5" aria-hidden="true" />
 
           <button
             type="button"
@@ -911,7 +912,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label={hudCollapsed ? 'Show command dock [H]' : 'Minimize command dock [H]'}
             title={hudCollapsed ? 'Show command dock [H]' : 'Minimize command dock [H]'}
-            className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-lg bg-slate-800/85 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             {hudCollapsed ? (
               <ChevronUp className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
@@ -928,7 +929,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onToggleMute();
             }}
             aria-label={hud.muted ? 'Unmute audio [M]' : 'Mute audio [M]'}
-            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            title={hud.muted ? 'Unmute audio [M]' : 'Mute audio [M]'}
+            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800/85 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             {hud.muted ? (
               <VolumeX className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
@@ -945,7 +947,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onPause();
             }}
             aria-label="Pause game [P]"
-            className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            title="Pause battle [P]"
+            className="inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-lg bg-slate-800/85 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <Pause className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -958,7 +961,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               onRestart();
             }}
             aria-label="Restart match [R]"
-            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            title="Restart match [R]"
+            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800/85 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -972,7 +976,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             }}
             aria-label="Open settings menu"
             title="Settings (Audio, Maps & Accessibility)"
-            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded bg-slate-800/90 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+            className="hidden xl:inline-flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800/85 text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -989,10 +993,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               setMoreMenuOpen((prev) => !prev);
               setTacticsDrawerOpen(false);
             }}
-            className={`xl:hidden inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded transition-colors cursor-pointer ${
+            className={`xl:hidden inline-flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               moreMenuOpen
                 ? 'bg-amber-500 text-slate-950'
-                : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700'
+                : 'bg-slate-800/85 text-slate-200 hover:bg-slate-700'
             }`}
           >
             <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1002,8 +1006,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
         {/* Desktop (>= xl) Inline Tactical World & Economy Strip */}
         {!hudCollapsed && (
-          <div className="hidden xl:flex flex-wrap items-center justify-between gap-1.5">
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-700/75 bg-[#0c1018]/92 px-1.5 py-1 shadow">
+          <div className="hidden xl:flex flex-wrap items-center justify-between gap-2">
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-lg border border-slate-700/75 bg-[#0b1019]/94 px-2 py-1 shadow-md backdrop-blur-sm">
               <button
                 type="button"
                 tabIndex={-1}
@@ -1011,10 +1015,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 disabled={!hud.summoningVanguardMode && (hud.vanguardCooldown > 0 || !canAfford(hud.gold, VANGUARD_COST))}
                 onClick={onBeginSummonVanguard}
                 title={`Deploy 2 Radiant Vanguard Knights on any lane tile to intercept & tank creeps (${VANGUARD_COST}g)`}
-                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   hud.summoningVanguardMode
                     ? 'border-sky-400 bg-sky-500/25 text-sky-200'
-                    : 'border-slate-700 bg-slate-900 text-sky-200 hover:border-sky-400/60'
+                    : 'border-slate-700/80 bg-slate-900/90 text-sky-200 hover:border-sky-400/60 hover:bg-slate-800'
                 }`}
               >
                 <Users className="h-3 w-3" aria-hidden="true" />
@@ -1032,10 +1036,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 disabled={!hud.choppingTreeMode && !canAfford(hud.gold, TREE_CHOP_COST)}
                 onClick={onBeginChopTree}
                 title={`Clear a Forest Tree tile into a buildable Stone Pad (${TREE_CHOP_COST}g)`}
-                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   hud.choppingTreeMode
                     ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                    : 'border-slate-700 bg-slate-900 text-emerald-200 hover:border-emerald-400/60'
+                    : 'border-slate-700/80 bg-slate-900/90 text-emerald-200 hover:border-emerald-400/60 hover:bg-slate-800'
                 }`}
               >
                 <Axe className="h-3 w-3" aria-hidden="true" />
@@ -1048,15 +1052,17 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 data-testid="tactical-barricade-btn"
                 onClick={onToggleBarricadeMode}
                 title={`Place or reclaim Arcane Barricades (${BARRICADE_COST}g) to sculpt creep mazing routes without sealing the lane`}
-                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   hud.placingBarricadeMode
                     ? 'border-blue-400 bg-blue-500/25 text-blue-200'
-                    : 'border-slate-700 bg-slate-900 text-blue-200 hover:border-blue-400/60'
+                    : 'border-slate-700/80 bg-slate-900/90 text-blue-200 hover:border-blue-400/60 hover:bg-slate-800'
                 }`}
               >
                 <BrickWall className="h-3 w-3" aria-hidden="true" />
                 <span>Maze ({hud.mazeBarricades.length}) · {BARRICADE_COST}g</span>
               </button>
+
+              <div className="h-4 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
 
               <button
                 type="button"
@@ -1065,7 +1071,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 disabled={hud.caravanCount >= MAX_CARAVAN_STACKS || !canAfford(hud.gold, CARAVAN_COST)}
                 onClick={onInvestCaravan}
                 title={`Commission a Citadel Caravan (${CARAVAN_COST}g): +${CARAVAN_INCOME_PER_STACK}g passive income every wave cleared`}
-                className="inline-flex h-6 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 text-[10px] font-bold text-amber-200 transition-colors hover:border-amber-400/60 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/90 px-2 text-[10.5px] font-semibold text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
               >
                 <span>
                   Caravan {hud.caravanCount}/{MAX_CARAVAN_STACKS} · {CARAVAN_COST}g
@@ -1079,7 +1085,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 disabled={hud.mercenarySendCooldown > 0}
                 onClick={() => onSendMercenary('treasure_courier')}
                 title="Dispatch 2 Golden Couriers into the lane — slay them before they escape for high gold bounties!"
-                className="inline-flex h-6 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 text-[10px] font-bold text-yellow-300 transition-colors hover:border-yellow-400/60 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/90 px-2 text-[10.5px] font-semibold text-yellow-300 transition-colors hover:border-yellow-400/60 hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
               >
                 <Send className="h-3 w-3" aria-hidden="true" />
                 <span>
@@ -1097,10 +1103,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 aria-pressed={hud.enrageNextWave}
                 onClick={onToggleEnrageWave}
                 title="Enrage the next wave: +45% Dire Creep HP & +15% Speed for +55% Gold Bounties & Hero XP!"
-                className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   hud.enrageNextWave
                     ? 'border-red-400 bg-red-500/25 text-red-200'
-                    : 'border-slate-700 bg-slate-900 text-rose-200 hover:border-rose-400/60'
+                    : 'border-slate-700/80 bg-slate-900/90 text-rose-200 hover:border-rose-400/60 hover:bg-slate-800'
                 }`}
               >
                 <Flame className="h-3 w-3" aria-hidden="true" />
@@ -1113,7 +1119,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   tabIndex={-1}
                   data-testid="cancel-active-mode-btn"
                   onClick={onCancelActiveModes}
-                  className="inline-flex h-6 items-center gap-1 rounded border border-rose-400/70 bg-rose-500/25 px-1.5 text-[10px] font-bold text-rose-100 hover:bg-rose-500/35 cursor-pointer"
+                  className="inline-flex h-6 items-center gap-1 rounded-md border border-rose-400/70 bg-rose-500/25 px-2 text-[10.5px] font-bold text-rose-100 hover:bg-rose-500/35 cursor-pointer"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                   <span>Cancel [Esc]</span>
@@ -1122,7 +1128,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </div>
 
             {hud.activePerks.length > 0 && (
-              <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-amber-500/35 bg-[#0c1018]/92 px-2 py-1 text-[10px] font-semibold text-amber-200">
+              <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-[#0b1019]/94 px-2.5 py-1 text-[10.5px] font-semibold text-amber-200 shadow-md">
                 <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
                 <span>
                   Perks: {hud.activePerks.map((id) => PERK_BY_ID[id]?.name ?? id).join(' · ')}
@@ -1478,11 +1484,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
         </div>
       </div>
 
-      {/* Responsive Dota 2 Hero Command Dock (Compact single-row rails on mobile/tablet & landscape phone, full dock on xl:) */}
+      {/* Responsive Dota 2 Hero Command Dock (Zero overlap with 14x9 board on desktop & mobile) */}
       {!hudCollapsed && (
         <div
           data-testid="battle-bottom-dock"
-          className="pointer-events-auto relative mx-auto flex w-full max-w-7xl flex-col gap-1 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end xl:flex-row xl:items-end xl:justify-between"
+          className="pointer-events-auto relative mx-auto flex w-full max-w-[1400px] flex-col gap-1.5 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end xl:flex-row xl:items-end xl:justify-between xl:gap-2.5"
         >
           {/* When Roshan's boss bar occupies Top-Center, render level-up callout unobtrusively above dock */}
           {bossCreep && hud.recentLevelUp && recentLevelUpHero && (
@@ -1504,7 +1510,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           {selectedTower && selectedTowerHero && selectedTowerStats ? (
             <div
               data-testid="hero-inspector-panel"
-              className={`flex max-h-[39dvh] overflow-y-auto xl:max-h-none xl:overflow-visible flex-col gap-1 rounded-lg border bg-[#0c1018]/96 p-1.5 sm:p-2 shadow-2xl [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 xl:flex-1 xl:min-w-0 transition-colors ${
+              className={`flex max-h-[40dvh] overflow-y-auto xl:max-h-none xl:overflow-visible flex-col gap-1.5 rounded-xl border bg-[#0c1018]/94 backdrop-blur-md p-2 sm:p-2.5 shadow-2xl [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 xl:flex-1 xl:min-w-0 transition-colors ${
                 selectedTowerJustLeveled
                   ? 'border-amber-300 ring-1 ring-amber-400/60'
                   : 'border-amber-400/50'
@@ -1541,14 +1547,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 </button>
               </div>
               {/* Row 1: Hero Visuals, Identity, Live Stats, XP Progress, Upgrade & Dismiss */}
-              <div className="flex flex-col gap-1.5 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full xl:w-auto xl:flex-1">
+              <div className="flex items-start gap-2">
+                <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                   <button
                     type="button"
                     onClick={onCloseTowerInspector}
                     aria-label="Back to hero summon bar"
                     title="Back to Hero Cards [Esc]"
-                    className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-amber-400/60 hover:text-white cursor-pointer"
+                    className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                   </button>
@@ -1580,7 +1586,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   {/* Dota 2 Official Hero Portrait + Live Evolved Battlefield Sprite */}
                   <div className="relative flex items-center gap-1.5 shrink-0">
                     <div
-                      className={`relative flex h-12 w-16 sm:h-14 sm:w-20 xl:h-16 xl:w-24 items-center justify-center overflow-hidden rounded-md border bg-[#0d1526] shadow-inner ${
+                      className={`relative flex h-12 w-16 sm:h-14 sm:w-20 xl:h-[64px] xl:w-[84px] items-center justify-center overflow-hidden rounded-md border bg-[#0d1526] shadow-inner ${
                         selectedTowerJustLeveled
                           ? 'border-amber-300 ring-2 ring-amber-400/70'
                           : selectedTower.isParagon
@@ -1633,7 +1639,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       )}
                     </div>
                     <div
-                      className="hidden sm:flex h-14 w-12 xl:h-16 xl:w-14 items-center justify-center rounded-md border border-slate-700/90 bg-[#0d1526]"
+                      className="hidden sm:flex h-14 w-12 xl:h-[64px] xl:w-14 items-center justify-center rounded-md border border-slate-700/90 bg-[#0d1526]"
                       title={`${selectedTowerHero.title} Tier ${selectedTower.level} Battlefield Model`}
                     >
                       <HeroSpriteIcon
@@ -1646,6 +1652,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* Right Column beside Portrait: Identity/Stats + Action Buttons */}
+                <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+                  <div className="flex items-start justify-between gap-2">
 
                   {/* Hero Identity, Live Combat Telemetry & XP Progression Bar */}
                   <div className="min-w-0 flex-1 leading-tight">
@@ -1814,10 +1825,18 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       </span>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={onCloseTowerInspector}
+                    aria-label="Close hero inspector desktop"
+                    className="hidden xl:inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                 </div>
 
-                {/* Ultimate + Upgrade + Paragon + Relocate + Dismiss + Close */}
-                <div className={`${inspectorTab === 'overview' ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-1 w-full xl:w-auto shrink-0`}>
+                {/* Ultimate + Upgrade + Paragon + Relocate + Dismiss */}
+                <div className={`${inspectorTab === 'overview' ? 'flex' : 'hidden xl:flex'} flex-wrap items-center gap-1 w-full shrink-0`}>
                   {(() => {
                     const ult = HERO_ULTIMATES[selectedTower.heroId];
                     const onCd = selectedTower.ultCooldown > 0;
@@ -1953,7 +1972,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         ? `Sell hero and refund ${getSellValue(selectedTowerHero, selectedTower.level, selectedTower.items, Boolean(selectedTower.hasScepter))} gold`
                         : `Selling is locked in ${activeMode.name}`
                     }
-                    className="inline-flex min-h-[30px] xl:min-h-[34px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2 text-[10px] xl:text-[11px] font-semibold text-red-200 transition-colors hover:bg-red-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    className="inline-flex min-h-[28px] xl:min-h-[30px] items-center gap-1 rounded-md border border-red-500/40 bg-red-950/60 px-2 text-[10px] xl:text-[11px] font-semibold text-red-200 transition-colors hover:bg-red-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:border-slate-700 disabled:bg-slate-900 disabled:text-slate-500 disabled:opacity-75 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                   >
                     {!activeMode.allowSelling && (
                       <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -1964,15 +1983,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         : 'Locked'}
                     </span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={onCloseTowerInspector}
-                    aria-label="Close hero inspector desktop"
-                    className="hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-md bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 cursor-pointer"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                </div>
                 </div>
               </div>
 
@@ -1996,7 +2007,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         data-testid="talent-picker-lv2"
                       >
                         <span className="inline-flex items-center gap-0.5 font-bold uppercase text-amber-300">
-                          <Sparkles className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
                           Choose Lv2 Talent:
                         </span>
                         {(['a', 'b'] as TalentBranchChoice[]).map((branch) => {
@@ -2008,7 +2019,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                               data-testid={`talent-lv2-${branch}`}
                               onClick={() => onSelectTalent(selectedTower.id, 2, branch)}
                               title={opt.shortEffect}
-                              className="rounded border border-amber-400/65 bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/35 whitespace-nowrap cursor-pointer"
+                              className="rounded border border-amber-400/65 bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap cursor-pointer"
                             >
                               {opt.name} ({opt.shortEffect})
                             </button>
@@ -2028,7 +2039,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           data-testid="talent-picker-lv3"
                         >
                           <span className="inline-flex items-center gap-0.5 font-bold uppercase text-sky-300">
-                            <Sparkles className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                            <Sparkles className="h-3 w-3" aria-hidden="true" />
                             Choose Lv3 Talent:
                           </span>
                           {(['a', 'b'] as TalentBranchChoice[]).map((branch) => {
@@ -2040,7 +2051,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                                 data-testid={`talent-lv3-${branch}`}
                                 onClick={() => onSelectTalent(selectedTower.id, 3, branch)}
                                 title={opt.shortEffect}
-                                className="rounded border border-sky-400/65 bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-100 hover:bg-sky-500/35 whitespace-nowrap cursor-pointer"
+                                className="rounded border border-sky-400/65 bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-100 hover:bg-sky-500/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 whitespace-nowrap cursor-pointer"
                               >
                                 {opt.name} ({opt.shortEffect})
                               </button>
@@ -2234,10 +2245,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </div>
           ) : (
             <div className="relative flex-1 min-w-0">
-              {/* Mobile/Tablet (< xl) Compact Single-Line Placement Strip (overlap-proof) */}
+              {/* Mobile/Tablet (< xl) Compact Single-Line Placement Strip (inline inside dock, zero board overlap) */}
               {selectedBuildHeroDef && (
-                <div className="xl:hidden flex items-center justify-between gap-2 absolute bottom-full left-0 right-0 mb-0.5 rounded-md border border-amber-400/40 bg-[#0c1018]/94 px-2 py-1 shadow-lg">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                <div className="xl:hidden flex items-center justify-between gap-2 mb-1 rounded-lg border border-amber-400/40 bg-[#0b1019]/95 px-2.5 py-1 shadow-md">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div className="h-5 w-7 overflow-hidden rounded border border-amber-400/50 bg-[#0d1526] shrink-0">
                       <HeroPortraitThumb
                         heroId={selectedBuildHeroDef.id}
@@ -2249,16 +2260,16 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         spriteClassName="h-full w-full"
                       />
                     </div>
-                    <span className="font-display text-[11px] font-bold text-amber-200 truncate">
+                    <span className="font-display text-xs font-bold text-amber-200 truncate">
                       {getShortHeroName(selectedBuildHeroDef)}
                     </span>
-                    <span className="font-mono-num text-[10px] font-bold text-amber-300 whitespace-nowrap">
+                    <span className="font-mono-num text-[11px] font-bold text-amber-300 whitespace-nowrap">
                       {selectedBuildHeroDef.cost}g
                     </span>
-                    <span className="font-mono-num text-[10px] text-emerald-300 whitespace-nowrap">
+                    <span className="font-mono-num text-[11px] text-emerald-300 whitespace-nowrap">
                       · DPS {selectedBuildHeroDps}
                     </span>
-                    <span className="hidden sm:inline text-[10px] text-slate-400 truncate">
+                    <span className="hidden sm:inline text-[11px] text-slate-400 truncate">
                       · Tap Stone Pad
                     </span>
                   </div>
@@ -2266,105 +2277,30 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     type="button"
                     onClick={() => onSelectBuildHero(null)}
                     aria-label="Cancel hero placement"
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
                   >
-                    <X className="h-3 w-3" aria-hidden="true" />
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
               )}
-
-              {/* Desktop (>= xl) Floating Dota 2 Hero Deployment Preview Strip (hidden while All-Heroes Armory is open) */}
-              {selectedBuildHeroDef && !heroArmoryOpen && (() => {
-                const ult = HERO_ULTIMATES[selectedBuildHeroDef.id];
-                const readySynergies = HERO_SYNERGIES.filter((syn) => {
-                  const [a, b] = syn.heroes;
-                  if (a !== selectedBuildHeroDef.id && b !== selectedBuildHeroDef.id) return false;
-                  const partnerId = a === selectedBuildHeroDef.id ? b : a;
-                  return hud.towerAnalytics.some((t) => t.heroId === partnerId);
-                });
-                return (
-                  <div className="pointer-events-none hidden xl:flex items-center justify-between gap-3 absolute bottom-full left-0 right-0 mb-1.5 rounded-md border border-amber-400/45 bg-[#0c1018]/96 px-3 py-1.5 shadow-xl">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="h-8 w-12 overflow-hidden rounded border border-amber-400/60 bg-[#0d1526] shrink-0">
-                        <HeroPortraitThumb
-                          heroId={selectedBuildHeroDef.id}
-                          portraitSrc={selectedBuildHeroDef.portraitSrc}
-                          customPortrait={customPortraits[selectedBuildHeroDef.id]}
-                          level={1}
-                          alt={selectedBuildHeroDef.name}
-                          className="h-full w-full object-cover object-top"
-                          spriteClassName="h-full w-full p-0.5"
-                        />
-                      </div>
-                      <HeroSpriteIcon
-                        heroId={selectedBuildHeroDef.id}
-                        level={1}
-                        alt=""
-                        className="h-8 w-8 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 leading-tight">
-                        <div className="flex items-center gap-1.5 whitespace-nowrap truncate">
-                          <span className="font-display text-xs font-bold text-amber-200">
-                            {selectedBuildHeroDef.name} · {selectedBuildHeroDef.title}
-                          </span>
-                          <span
-                            className={`font-mono-num text-[10px] font-bold uppercase ${PRIMARY_ATTR_META[selectedBuildHeroDef.primaryAttribute].colorClass}`}
-                          >
-                            · {PRIMARY_ATTR_META[selectedBuildHeroDef.primaryAttribute].short}
-                          </span>
-                          <span
-                            className={`font-mono-num text-[10px] font-bold uppercase ${
-                              selectedBuildHeroDef.attackType === 'melee'
-                                ? 'text-rose-300'
-                                : 'text-sky-300'
-                            }`}
-                          >
-                            · {selectedBuildHeroDef.attackType} ({selectedBuildHeroDef.dotaAttackRange})
-                          </span>
-                          <span className="text-[11px] font-semibold" style={{ color: ult.accentColor }}>
-                            · Ult: {ult.name}
-                          </span>
-                          {readySynergies.length > 0 && (
-                            <span className="text-[11px] font-semibold text-amber-300">
-                              · Duo Ready: {readySynergies.map((s) => s.name).join(', ')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10.5px] text-slate-300 truncate mt-0.5">
-                          {selectedBuildHeroDef.role} — {selectedBuildHeroDef.abilityHint}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="font-mono-num text-[11px] font-semibold text-slate-200 whitespace-nowrap shrink-0">
-                      <span className="text-emerald-300">DPS {selectedBuildHeroDps}</span> · DMG {selectedBuildHeroDef.damage} · SPD {selectedBuildHeroDef.attackRate}/s · RNG {selectedBuildHeroDef.range}
-                      {selectedBuildHeroDef.critChance
-                        ? ` · CRIT ${Math.round(selectedBuildHeroDef.critChance * 100)}%`
-                        : ''}
-                      {selectedBuildHeroDef.chainTargets
-                        ? ` · ARC ×${selectedBuildHeroDef.chainTargets}`
-                        : ''}
-                    </div>
-                  </div>
-                );
-              })()}
 
               {/* Expandable All 127 Dota 2 Heroes Armory Drawer (when All / Attribute / Search active) */}
               {heroArmoryOpen && (
                 <div
                   data-testid="all-heroes-drawer"
-                  className="absolute bottom-full left-0 right-0 mb-1.5 flex max-h-[46vh] flex-col overflow-hidden rounded-lg border border-amber-500/45 bg-[#0b1019]/98 shadow-2xl"
+                  className="absolute bottom-full left-0 right-0 mb-2 flex max-h-[50vh] flex-col overflow-hidden rounded-xl border border-amber-500/45 bg-[#0b1019]/98 shadow-2xl backdrop-blur-md"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3 py-1.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-display font-bold text-amber-300 whitespace-nowrap">
+                      <span className="font-display text-sm font-bold text-amber-300 whitespace-nowrap">
                         Dota 2 Hero Armory
                       </span>
                       <span className="font-mono-num text-[11px] text-slate-400 whitespace-nowrap">
                         · {filteredArmoryHeroes.length} of {HERO_LIST.length} Heroes
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <div className="flex items-center gap-0.5 rounded border border-slate-800 bg-[#080b12] p-0.5">
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#080b12] p-0.5">
                         {([
                           { id: 'default', label: 'Roster' },
                           { id: 'cost', label: 'Cost' },
@@ -2375,7 +2311,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                             key={opt.id}
                             type="button"
                             onClick={() => setHeroSortBy(opt.id)}
-                            className={`rounded px-1.5 py-0.5 font-mono-num text-[10px] font-bold whitespace-nowrap cursor-pointer ${
+                            className={`rounded px-2 py-0.5 font-mono-num text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${
                               heroSortBy === opt.id
                                 ? 'bg-amber-500 text-slate-950'
                                 : 'text-slate-400 hover:text-white'
@@ -2393,7 +2329,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                           setHeroSortBy('default');
                           setHeroSearch('');
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:border-amber-400/60 hover:text-white cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-amber-400/60 hover:text-white cursor-pointer whitespace-nowrap"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                         <span>Featured (10)</span>
@@ -2402,11 +2338,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   </div>
 
                   {filteredArmoryHeroes.length === 0 ? (
-                    <div className="px-4 py-6 text-center text-xs text-slate-400">
+                    <div className="px-4 py-8 text-center text-xs text-slate-400">
                       No heroes match "{heroSearch}" with current filters.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-1.5 overflow-y-auto p-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 overflow-y-auto p-2.5">
                       {filteredArmoryHeroes.map((hero) => {
                         const active = hud.selectedBuildHero === hero.id;
                         const affordable = canAfford(hud.gold, hero.cost);
@@ -2424,7 +2360,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                               setHeroSearch('');
                             }}
                             title={`${hero.name} (${hero.title}) · ${attrMeta.label} · ${hero.attackType.toUpperCase()} (${hero.dotaAttackRange}) · ${baseDps} DPS · Ult: ${ult.name} — ${hero.abilityHint}`}
-                            className={`group relative flex h-[54px] items-center gap-2 rounded-md border px-1.5 py-1 text-left transition-colors cursor-pointer overflow-hidden [content-visibility:auto] [contain-intrinsic-size:54px] ${
+                            className={`group relative flex h-[56px] items-center gap-2 rounded-lg border px-2 py-1 text-left transition-colors cursor-pointer overflow-hidden [content-visibility:auto] [contain-intrinsic-size:56px] ${
                               active
                                 ? 'border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/60'
                                 : 'border-slate-700/85 bg-slate-900/90 hover:border-amber-400/50 hover:bg-slate-800/90'
@@ -2446,10 +2382,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                               />
                             </div>
                             <div className="min-w-0 flex-1 leading-tight">
-                              <div className="truncate text-[11px] font-extrabold text-slate-100">
+                              <div className="truncate text-xs font-bold text-slate-100">
                                 {hero.name}
                               </div>
-                              <div className="flex items-center gap-1 truncate text-[9.5px] text-slate-400 mt-0.5">
+                              <div className="flex items-center gap-1 truncate text-[10px] text-slate-400 mt-0.5">
                                 <span className={`font-mono-num font-bold uppercase ${attrMeta.colorClass}`}>
                                   {attrMeta.short}
                                 </span>
@@ -2462,11 +2398,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                                 </span>
                                 <span className="truncate">· {hero.role}</span>
                               </div>
-                              <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-num">
-                                <span className="text-[10px] font-bold text-amber-300">
+                              <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-num whitespace-nowrap">
+                                <span className="text-[10.5px] font-bold text-amber-300">
                                   {hero.cost}g
                                 </span>
-                                <span className="text-[9.5px] font-semibold text-emerald-300">
+                                <span className="text-[10px] font-semibold text-emerald-300">
                                   {baseDps} DPS
                                 </span>
                               </div>
@@ -2480,8 +2416,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
               )}
 
               {/* Compact 127-Hero Roster Filter & Search Bar + Dota 2 Hero Cards */}
-              <div className="rounded-lg border border-amber-500/35 bg-[#0c1018]/96 p-1 sm:p-1.5 shadow-xl">
-                <div className="mb-1 flex flex-wrap items-center justify-between gap-1 border-b border-slate-800/85 pb-1">
+              <div className="rounded-xl border border-slate-700/80 bg-[#0b1019]/96 p-1.5 shadow-2xl backdrop-blur-sm">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/85 pb-1">
                   <div className="flex items-center gap-0.5 overflow-x-auto">
                     {(
                       [
@@ -2504,7 +2440,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                               active && tab.id !== 'featured' ? 'featured' : tab.id,
                             )
                           }
-                          className={`rounded px-1.5 py-0.5 font-mono-num text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`rounded-md px-2 py-0.5 font-mono-num text-[10.5px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
                             active
                               ? 'bg-amber-500 text-slate-950'
                               : `bg-slate-900/80 hover:bg-slate-800 ${'color' in tab ? tab.color : 'text-slate-300'}`
@@ -2516,14 +2452,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     })}
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <div className="hidden sm:flex items-center gap-0.5 rounded border border-slate-800 bg-[#080b12] p-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <div className="hidden sm:flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#080b12] p-0.5">
                       {(['all', 'melee', 'ranged'] as const).map((atk) => (
                         <button
                           key={atk}
                           type="button"
                           onClick={() => setHeroAttackFilter(atk)}
-                          className={`rounded px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold uppercase whitespace-nowrap cursor-pointer ${
+                          className={`rounded px-2 py-0.5 font-mono-num text-[10px] font-bold uppercase whitespace-nowrap cursor-pointer ${
                             heroAttackFilter === atk
                               ? 'bg-slate-200 text-slate-950'
                               : 'text-slate-400 hover:text-white'
@@ -2536,7 +2472,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
                     <div className="relative flex items-center">
                       <Search
-                        className="pointer-events-none absolute left-1.5 h-3 w-3 text-slate-400"
+                        className="pointer-events-none absolute left-2 h-3 w-3 text-slate-400"
                         aria-hidden="true"
                       />
                       <input
@@ -2546,16 +2482,16 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         placeholder={`Search ${HERO_LIST.length}...`}
                         aria-label="Search all Dota 2 heroes"
                         data-testid="hero-search-input"
-                        className="h-5 w-28 sm:w-36 rounded border border-slate-700/85 bg-[#080b12] pl-5 pr-5 text-[10px] text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                        className="h-6 w-32 sm:w-40 rounded-md border border-slate-700/85 bg-[#080b12] pl-6 pr-6 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                       />
                       {heroSearch && (
                         <button
                           type="button"
                           onClick={() => setHeroSearch('')}
                           aria-label="Clear hero search"
-                          className="absolute right-1 text-slate-400 hover:text-white cursor-pointer"
+                          className="absolute right-1.5 text-slate-400 hover:text-white cursor-pointer"
                         >
-                          <X className="h-2.5 w-2.5" aria-hidden="true" />
+                          <X className="h-3 w-3" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -2587,14 +2523,14 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                             : `${displayHero.name} (${displayHero.title}) · ${attrMeta.label} · ${displayHero.attackType.toUpperCase()} (${displayHero.dotaAttackRange}) — ${displayHero.abilityHint} · DMG ${displayHero.damage} · SPD ${displayHero.attackRate}/s · RNG ${displayHero.range}`
                         }
                         aria-label={`Select ${displayHero.name} (${displayHero.title}, ${attrMeta.label}, ${displayHero.attackType}, ${displayHero.role}), costs ${displayHero.cost} gold${displayHero.hotkey ? `, key ${displayHero.hotkey}` : ''}`}
-                        className={`group relative flex h-[54px] sm:h-[58px] xl:h-auto xl:min-h-[60px] w-[124px] sm:w-[134px] lg:w-auto lg:min-w-0 shrink-0 lg:shrink lg:flex-1 xl:flex-initial flex-row items-center justify-start gap-2 rounded-md border px-1.5 py-1 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer overflow-hidden ${
+                        className={`group relative flex h-[54px] sm:h-[56px] xl:h-[50px] w-[148px] sm:w-[154px] lg:w-auto lg:min-w-0 shrink-0 lg:shrink lg:flex-1 xl:flex-initial flex-row items-center justify-start gap-2 rounded-lg border px-2 py-1 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer overflow-hidden ${
                           active
-                            ? 'border-amber-400 bg-amber-500/18 ring-1 ring-amber-400/60'
-                            : 'border-slate-700/85 bg-slate-900/90 hover:border-amber-400/45 hover:bg-slate-800/90'
+                            ? 'border-amber-400 bg-amber-500/18 ring-1 ring-amber-400/50'
+                            : 'border-slate-700/80 bg-slate-900/90 hover:border-amber-400/45 hover:bg-slate-800/90'
                         } ${!affordable || supplyCapped ? 'opacity-55' : ''}`}
                       >
                         <div
-                          className={`relative flex h-10 w-13 sm:h-11 sm:w-14 xl:h-12 xl:w-16 shrink-0 items-center justify-center overflow-hidden rounded border bg-[#0d1526] ${
+                          className={`relative flex h-10 w-12 sm:h-11 sm:w-13 xl:h-9 xl:w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-[#0d1526] ${
                             active ? 'border-amber-400/80' : attrMeta.borderClass
                           }`}
                         >
@@ -2615,9 +2551,8 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                         </div>
 
                         <div className="min-w-0 flex-1 leading-tight">
-                          <div className="truncate text-[11px] xl:text-xs font-extrabold text-slate-100">
-                            <span className="xl:hidden">{getShortHeroName(displayHero)}</span>
-                            <span className="hidden xl:inline">{displayHero.name}</span>
+                          <div className="truncate text-[11.5px] xl:text-[11.5px] font-bold text-slate-100">
+                            {displayHero.name}
                           </div>
                           <div className="flex items-center gap-1 truncate text-[9.5px] text-slate-400 mt-0.5">
                             <span className={`font-mono-num font-bold uppercase ${attrMeta.colorClass}`}>
@@ -2630,25 +2565,17 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                             >
                               · {displayHero.attackType === 'melee' ? 'ML' : 'RNG'}
                             </span>
-                            <span className="hidden xl:inline truncate">· {displayHero.role}</span>
+                            <span className="hidden 2xl:inline truncate">· {displayHero.role}</span>
                           </div>
-                          <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-num">
-                            <span className="text-[10px] xl:text-[11px] font-bold text-amber-300">
+                          <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-num whitespace-nowrap">
+                            <span className="text-[10.5px] xl:text-[11px] font-bold text-amber-300">
                               {displayHero.cost}g
                             </span>
-                            <span className="hidden xl:inline text-[9.5px] font-semibold text-slate-300">
+                            <span className="hidden sm:inline text-[9.5px] font-semibold text-slate-300">
                               {displayHero.damage} DMG
                             </span>
                           </div>
                         </div>
-
-                        {active && (
-                          <span
-                            className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5"
-                            style={{ backgroundColor: displayHero.accentColor }}
-                            aria-hidden="true"
-                          />
-                        )}
                       </button>
                     );
                   })}
@@ -2657,66 +2584,119 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </div>
           )}
 
-          {/* Right Slot: Compact Single-Row Dota Spells + Next Wave Preview + Wave CTA */}
-          <div className="flex flex-row items-center justify-between gap-1 sm:gap-1.5 rounded-lg border border-amber-500/30 bg-[#0c1018]/95 p-0.5 sm:p-1 xl:p-1.5 shadow-xl [@media(max-height:520px)]:shrink-0 xl:shrink-0 xl:self-end">
-            <div className="grid grid-cols-4 xl:flex flex-1 xl:flex-initial items-center gap-1 min-w-0">
-              {SPELL_LIST.map((spell) => {
-                const cd = hud.spellCooldowns[spell.id];
-                const isTargeting = hud.targetingSpell === spell.id;
-                const spellsLocked = !activeMode.allowSpells;
-                return (
-                  <button
-                    key={spell.id}
-                    type="button"
-                    data-testid={`spell-btn-${spell.id}`}
-                    disabled={spellsLocked || cd > 0}
-                    onClick={() => onSelectSpell(spell.id)}
-                    title={
-                      spellsLocked
-                        ? `${spell.name} locked in ${activeMode.name}`
-                        : spell.description
-                    }
-                    aria-label={`${spell.name} [${spell.hotkey}]${spellsLocked ? ', locked in CHIMPS' : cd > 0 ? `, cooldown ${cd}s` : ''}`}
-                    className={`relative flex h-[34px] sm:h-[36px] xl:h-[54px] xl:min-w-[66px] flex-col justify-center overflow-hidden rounded-md border px-1 sm:px-1.5 xl:px-2 py-0.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                      isTargeting
-                        ? 'border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50'
-                        : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500'
-                    } ${spellsLocked || cd > 0 ? 'opacity-45' : ''}`}
-                  >
-                    <span
-                      className="pointer-events-none absolute inset-x-0 top-0 h-0.5"
-                      style={{ backgroundColor: spellsLocked ? '#64748b' : spell.accentColor }}
-                      aria-hidden="true"
-                    />
-                    <div className="flex items-center justify-between gap-0.5 text-[10px] xl:text-[11px] font-bold text-slate-100 whitespace-nowrap overflow-hidden leading-tight">
-                      <span className="truncate">{SHORT_SPELL_LABELS[spell.id]}</span>
-                      <span className="hidden sm:inline font-mono-num text-[9px] text-slate-400">
-                        [{spell.hotkey}]
+          {/* Right Slot: Active Build Hero Summary (inline above spells) + Spells + Next Wave Preview + Wave CTA */}
+          <div className="flex flex-col gap-1.5 [@media(max-height:520px)]:shrink-0 xl:w-[488px] xl:shrink-0 xl:self-end">
+            {/* Desktop Inline Build Hero Tactical Card (replaces old floating overlay so board is 100% unobstructed) */}
+            {!selectedTower && selectedBuildHeroDef && !heroArmoryOpen && (() => {
+              const ult = HERO_ULTIMATES[selectedBuildHeroDef.id];
+              const attrMeta = PRIMARY_ATTR_META[selectedBuildHeroDef.primaryAttribute];
+              const readySynergies = HERO_SYNERGIES.filter((syn) => {
+                const [a, b] = syn.heroes;
+                if (a !== selectedBuildHeroDef.id && b !== selectedBuildHeroDef.id) return false;
+                const partnerId = a === selectedBuildHeroDef.id ? b : a;
+                return hud.towerAnalytics.some((t) => t.heroId === partnerId);
+              });
+              return (
+                <div className="hidden xl:flex flex-col justify-center gap-1 rounded-xl border border-amber-400/40 bg-[#0b1019]/96 px-3 py-1.5 shadow-xl backdrop-blur-sm">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-9 w-12 overflow-hidden rounded-md border border-amber-400/55 bg-[#0d1526] shrink-0">
+                      <HeroPortraitThumb
+                        heroId={selectedBuildHeroDef.id}
+                        portraitSrc={selectedBuildHeroDef.portraitSrc}
+                        customPortrait={customPortraits[selectedBuildHeroDef.id]}
+                        level={1}
+                        alt={selectedBuildHeroDef.name}
+                        className="h-full w-full object-cover object-top"
+                        spriteClassName="h-full w-full p-0.5"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xs font-bold text-amber-200 truncate">
+                          {selectedBuildHeroDef.name}
+                          <span className="font-sans font-normal text-slate-400"> · {selectedBuildHeroDef.title}</span>
+                        </span>
+                        <span className={`font-mono-num text-[10px] font-bold uppercase shrink-0 ${attrMeta.colorClass}`}>
+                          {attrMeta.short} · {selectedBuildHeroDef.attackType === 'melee' ? 'ML' : 'RNG'}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 font-mono-num text-[10.5px]">
+                        <span className="text-emerald-300 font-bold">
+                          DPS {selectedBuildHeroDps}
+                          <span className="font-normal text-slate-300"> · DMG {selectedBuildHeroDef.damage} · {selectedBuildHeroDef.attackRate}/s</span>
+                        </span>
+                        <span className="truncate font-sans font-semibold" style={{ color: ult.accentColor }}>
+                          Ult: {ult.name}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-300 truncate">
+                    <span className="truncate">{selectedBuildHeroDef.abilityHint}</span>
+                    {readySynergies.length > 0 && (
+                      <span className="font-semibold text-amber-300 shrink-0">
+                        Duo: {readySynergies[0].name}
                       </span>
-                    </div>
-                    <div
-                      className={`mt-0.5 font-mono-num text-[9px] xl:text-[10px] leading-tight whitespace-nowrap ${
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex flex-row items-center justify-between gap-1.5 rounded-xl border border-slate-700/80 bg-[#0b1019]/96 p-1 sm:p-1.5 shadow-2xl backdrop-blur-sm">
+              <div className="grid grid-cols-4 flex-1 items-center gap-1 min-w-0">
+                {SPELL_LIST.map((spell) => {
+                  const cd = hud.spellCooldowns[spell.id];
+                  const isTargeting = hud.targetingSpell === spell.id;
+                  const spellsLocked = !activeMode.allowSpells;
+                  return (
+                    <button
+                      key={spell.id}
+                      type="button"
+                      data-testid={`spell-btn-${spell.id}`}
+                      disabled={spellsLocked || cd > 0}
+                      onClick={() => onSelectSpell(spell.id)}
+                      title={
                         spellsLocked
-                          ? 'text-red-300/90'
-                          : isTargeting
-                            ? 'text-amber-300 font-semibold'
-                            : cd > 0
-                              ? 'text-slate-400'
-                              : 'text-emerald-300/90'
-                      }`}
+                          ? `${spell.name} locked in ${activeMode.name}`
+                          : spell.description
+                      }
+                      aria-label={`${spell.name} [${spell.hotkey}]${spellsLocked ? ', locked in CHIMPS' : cd > 0 ? `, cooldown ${cd}s` : ''}`}
+                      className={`relative flex h-10 xl:h-[48px] w-full flex-col justify-center overflow-hidden rounded-lg border px-1.5 py-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer disabled:cursor-not-allowed ${
+                        isTargeting
+                          ? 'border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50'
+                          : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500 hover:bg-slate-800/90'
+                      } ${spellsLocked || cd > 0 ? 'opacity-45' : ''}`}
                     >
-                      {spellsLocked
-                        ? 'Lock'
-                        : cd > 0
-                          ? `${cd.toFixed(0)}s`
-                          : isTargeting
-                            ? 'Cast'
-                            : 'Ready'}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="flex items-center justify-between gap-0.5 text-[10.5px] font-bold text-slate-100 whitespace-nowrap overflow-hidden leading-tight">
+                        <span className="truncate">{SHORT_SPELL_LABELS[spell.id]}</span>
+                        <span className="hidden sm:inline font-mono-num text-[9px] font-semibold text-slate-400 shrink-0">
+                          {spell.hotkey}
+                        </span>
+                      </div>
+                      <div
+                        className={`mt-0.5 font-mono-num text-[9.5px] leading-tight whitespace-nowrap ${
+                          spellsLocked
+                            ? 'text-red-300/90'
+                            : isTargeting
+                              ? 'text-amber-300 font-semibold'
+                              : cd > 0
+                                ? 'text-slate-400'
+                                : 'text-emerald-300/95'
+                        }`}
+                      >
+                        {spellsLocked
+                          ? 'Lock'
+                          : cd > 0
+                            ? `${cd.toFixed(0)}s`
+                            : isTargeting
+                              ? 'Cast'
+                              : 'Ready'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {nextWavePreview && (
@@ -2751,7 +2731,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     aria-expanded={waveIntelOpen}
                     title={`Click for Wave ${nextWavePreview.wave} counter intel: ${nextWavePreview.compositionText}`}
                     aria-label={`Next Wave ${nextWavePreview.wave} enemy preview: ${nextWavePreview.featuredName}, ${nextWavePreview.traitHint}. ${nextWavePreview.compositionText}${interWaveCountdownActive ? `. Spawns in ${countdownSecs} seconds.` : ''}`}
-                    className={`relative flex h-[34px] sm:h-[36px] xl:h-[54px] items-center gap-1 sm:gap-1.5 overflow-hidden rounded-md border px-1.5 sm:px-2 text-left transition-colors cursor-pointer shrink-0 ${
+                    className={`relative flex h-10 xl:h-[48px] items-center gap-1.5 overflow-hidden rounded-lg border px-2 text-left transition-colors cursor-pointer shrink-0 ${
                       nextIsBoss
                         ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300'
                         : interWaveCountdownActive
@@ -2760,7 +2740,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     }`}
                   >
                     <div
-                      className={`flex h-6 w-6 sm:h-7 sm:w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded border ${
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded border ${
                         nextIsBoss
                           ? 'border-amber-400/50 bg-[#1a130b]'
                           : 'border-slate-700/80 bg-[#0b1018]'
@@ -2769,11 +2749,11 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                       <CreepPreviewIcon
                         type={nextWavePreview.featuredType}
                         alt={nextWavePreview.featuredName}
-                        className="h-5 w-5 xl:h-6 xl:w-6"
+                        className="h-5 w-5"
                       />
                     </div>
                     <div className="leading-tight min-w-0">
-                      <div className="flex items-center gap-1 font-mono-num text-[9px] font-semibold uppercase tracking-wide text-slate-400">
+                      <div className="flex items-center gap-1 font-mono-num text-[9.5px] font-semibold uppercase tracking-wide text-slate-400">
                         <span>W{nextWavePreview.wave}</span>
                         {interWaveCountdownActive && (
                           <span
@@ -2823,7 +2803,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                     ? `Send Wave ${hud.wave + 1} early for +${earlySendBonus}g bonus [Space]`
                     : 'Launch next Dire wave [Space]'
                 }
-                className="inline-flex h-[34px] sm:h-[36px] xl:h-[54px] items-center justify-center gap-1 sm:gap-1.5 rounded-md bg-emerald-500 px-2 sm:px-3 xl:px-3.5 text-[11px] sm:text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex h-10 xl:h-[48px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-500 px-3 xl:px-3.5 text-xs font-bold text-slate-950 shadow-[0_2px_12px_rgba(16,185,129,0.28)] transition-all hover:from-emerald-300 hover:to-emerald-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-400 disabled:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
               >
                 {interWaveCountdownActive ? (
                   <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 sm:h-4 sm:w-4 -rotate-90 shrink-0" aria-hidden="true">
@@ -2868,6 +2848,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   )}
                 </span>
               </button>
+            </div>
             </div>
           </div>
         </div>

@@ -192,7 +192,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
       role="region"
       aria-label="Dota Defense TD Title Screen"
     >
-      {/* Illustrated Key-Art Backdrop */}
+      {/* Illustrated Key-Art Backdrop with Measured Scrim */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <img
           src="/src/assets/images/title_bg_1795323665904.jpg"
@@ -204,39 +204,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(90deg, rgba(8,11,17,0.95) 0%, rgba(8,11,17,0.86) 52%, rgba(8,11,17,0.42) 80%, rgba(8,11,17,0.6) 100%)',
+              'linear-gradient(95deg, rgba(8,11,17,0.96) 0%, rgba(8,11,17,0.90) 54%, rgba(8,11,17,0.46) 84%, rgba(8,11,17,0.62) 100%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(180deg, rgba(8,11,17,0.35) 0%, transparent 30%, rgba(8,11,17,0.94) 100%)',
+              'linear-gradient(180deg, rgba(8,11,17,0.42) 0%, transparent 28%, rgba(8,11,17,0.95) 100%)',
           }}
         />
       </div>
 
-      {/* Scrollable Main Left-Focal Lockup + 100-Stage Campaign Browser */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2.5 sm:px-8 sm:py-4 lg:px-14 [@media(max-height:520px)]:py-2">
-        <div className="mx-auto flex min-h-full w-full max-w-4xl lg:mx-0 flex-col justify-center">
-          {/* Compact Header Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      {/* Scrollable Main Left-Focal Campaign Setup */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 sm:px-8 sm:py-5 lg:px-12 [@media(max-height:520px)]:py-2">
+        <div className="mx-auto flex min-h-full w-full max-w-5xl lg:mx-0 flex-col justify-center gap-3 sm:gap-4 [@media(max-height:520px)]:gap-2">
+          {/* Header Lockup + Unboxed Career Metadata */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
               <svg
                 viewBox="0 0 48 48"
-                className="h-7 w-7 sm:h-9 sm:w-9 shrink-0"
+                className="h-9 w-9 sm:h-11 sm:w-11 shrink-0 drop-shadow-[0_2px_10px_rgba(245,158,11,0.22)]"
                 aria-hidden="true"
               >
                 <polygon
                   points="24,3 44,14 44,34 24,45 4,34 4,14"
-                  fill="#111827"
+                  fill="#0f172a"
                   stroke="#d4af37"
                   strokeWidth="2"
                 />
                 <polygon
                   points="24,9 36,24 24,39 12,24"
                   fill="#10b981"
-                  fillOpacity="0.24"
+                  fillOpacity="0.22"
                   stroke="#34d399"
                   strokeWidth="1.5"
                 />
@@ -248,39 +248,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                 />
               </svg>
               <div className="min-w-0">
-                <div className="text-[10px] sm:text-xs font-medium tracking-widest text-amber-300/90 uppercase leading-none">
+                <div className="text-[11px] sm:text-xs font-semibold tracking-[0.16em] text-amber-300/90 uppercase leading-none">
                   Radiant Citadel Defense
                 </div>
-                <h1 className="font-display text-xl font-bold tracking-tight text-slate-50 sm:text-4xl lg:text-5xl text-balance hud-text-stroke leading-tight">
+                <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-50 sm:text-4xl lg:text-[2.75rem] text-balance hud-text-stroke leading-none">
                   Dota Defense TD
                 </h1>
               </div>
             </div>
 
             {bestScore > 0 && (
-              <div className="flex items-center gap-1.5 rounded-md border border-slate-700/70 bg-[#0d131f]/85 px-2 py-1 text-[11px] sm:text-xs text-slate-300 shrink-0">
-                <span className="hidden sm:inline">Best</span>
-                <span className="font-mono-num font-semibold text-amber-300">
+              <div className="flex items-center gap-2 text-xs text-slate-300 shrink-0">
+                <span className="text-slate-400">Best</span>
+                <span className="font-mono-num font-bold text-amber-300">
                   {bestScore.toLocaleString()}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-num text-emerald-300">
-                  {totalCleared}/{STAGE_LIST.length}
+                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="font-mono-num font-semibold text-emerald-300">
+                  {totalCleared}/{STAGE_LIST.length} Cleared
                 </span>
               </div>
             )}
           </div>
 
-          <p className="mt-1 max-w-2xl text-[11px] sm:text-sm leading-snug sm:leading-relaxed text-slate-300 [@media(max-height:520px)]:hidden">
-            Summon 10 Dota 2 heroes, unlock branching talents &amp; ultimates, craft Mythic items,
-            and defend across {allAvailableStages.length} battlefields.
+          <p className="max-w-2xl text-xs sm:text-sm leading-relaxed text-slate-300/95 [@media(max-height:520px)]:hidden">
+            Summon iconic Dota 2 heroes, unlock branching talents and ultimates, forge Mythic items,
+            and defend the Radiant Ancient across {allAvailableStages.length} battlefields.
           </p>
 
           {/* Resume Saved Match Banner */}
           {savedRunSummary && savedRunStage && (
             <div
               data-testid="resume-run-banner"
-              className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/50 bg-[#0d1d1a]/95 px-3 py-2 shadow-lg"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/50 bg-[#0d1e1b]/95 px-4 py-2.5 shadow-lg backdrop-blur-sm"
             >
               <div className="text-xs">
                 <div className="font-bold text-emerald-200">
@@ -297,7 +297,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   type="button"
                   data-testid="resume-saved-run-btn"
                   onClick={onResumeRun}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 cursor-pointer"
                 >
                   <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Resume Battle</span>
@@ -306,7 +306,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   type="button"
                   onClick={onDiscardSavedRun}
                   aria-label="Discard saved run"
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Discard</span>
@@ -315,21 +315,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
             </div>
           )}
 
-          {/* 6 Top-TD Game Modes Selector */}
-          <div className="mt-2 sm:mt-3">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
-              <span className="font-semibold tracking-wider text-slate-300 uppercase">
+          {/* Section 1: Battle Modes */}
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-xs font-semibold tracking-wide text-slate-200">
                 Battle Mode
               </span>
-              <span className="text-[10px] sm:text-[11px] text-slate-400 truncate max-w-full">
+              <span className="text-[11px] text-slate-400 truncate max-w-full">
                 <span className="font-semibold text-amber-300">{activeMode.name}</span>
-                {' · '}
-                {activeMode.rulesHint}
+                <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
+                <span>{activeMode.rulesHint}</span>
               </span>
             </div>
 
             <div
-              className="grid grid-cols-3 sm:grid-cols-6 gap-1.5"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2"
               role="radiogroup"
               aria-label="Select battle game mode"
             >
@@ -346,20 +346,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                     data-testid={`mode-btn-${mode.id}`}
                     onClick={() => onSelectGameMode(mode.id)}
                     title={`${mode.name} (${mode.inspiredBy}): ${mode.summary}`}
-                    className={`relative flex flex-col items-start justify-between rounded-lg border px-2 py-1 sm:px-2.5 sm:py-1.5 text-left transition-colors cursor-pointer ${
+                    className={`flex flex-col items-start justify-between rounded-lg border px-3 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${
                       selected
-                        ? 'border-amber-400 bg-[#151e2e]/95 ring-1 ring-amber-400/60 shadow-md'
-                        : 'border-slate-700/80 bg-[#0d131f]/88 hover:border-slate-500 hover:bg-[#131b2b]'
+                        ? 'border-amber-400/90 bg-[#172133]/95 shadow-[0_0_16px_rgba(245,158,11,0.16)]'
+                        : 'border-slate-700/75 bg-[#0c121e]/88 hover:border-slate-500/90 hover:bg-[#131c2e]/95'
                     }`}
                   >
-                    <span
-                      className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-t-lg"
-                      style={{ backgroundColor: mode.badgeColor }}
-                      aria-hidden="true"
-                    />
-                    <div className="flex w-full items-center justify-between gap-1">
+                    <div className="flex w-full items-center justify-between gap-1.5">
                       <span
-                        className={`truncate text-[11px] sm:text-xs font-bold ${
+                        className={`truncate text-xs font-bold ${
                           selected ? 'text-amber-200' : 'text-slate-100'
                         }`}
                       >
@@ -367,12 +362,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                       </span>
                       {modeClearedOnStage && (
                         <CheckCircle2
-                          className="h-3 w-3 shrink-0 text-emerald-400"
+                          className="h-3.5 w-3.5 shrink-0 text-emerald-400"
                           aria-label="Mode cleared on active stage"
                         />
                       )}
                     </div>
-                    <span className="mt-0.5 truncate w-full text-[9px] sm:text-[10px] text-slate-400">
+                    <span className="mt-0.5 truncate w-full text-[10.5px] text-slate-400">
                       {mode.inspiredBy}
                     </span>
                   </button>
@@ -381,14 +376,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
             </div>
           </div>
 
-          {/* Stackable Challenge Mutators & Mazing Strip */}
-          <div className="mt-2 sm:mt-2.5">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-slate-300 uppercase">
-                <Flame className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />
-                Challenge Mutators &amp; Mazing
+          {/* Section 2: Challenge Mutators & Mazing */}
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-200">
+                <Flame className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>Challenge Mutators &amp; Mazing</span>
               </span>
-              <span className="font-mono-num text-[10px] sm:text-[11px] font-semibold text-amber-300">
+              <span className="font-mono-num text-[11px] font-semibold text-amber-300">
                 {mutatorBonus > 0
                   ? `+${mutatorBonus} Bonus Shard${mutatorBonus > 1 ? 's' : ''}`
                   : activeMutators.includes('open_mazing')
@@ -397,7 +392,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
               </span>
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
               {CHALLENGE_MUTATORS.map((mut) => {
                 const enabled = activeMutators.includes(mut.id);
                 return (
@@ -408,47 +403,52 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                     data-testid={`mutator-btn-${mut.id}`}
                     onClick={() => onToggleMutator(mut.id)}
                     title={mut.summary}
-                    className={`relative rounded-md border px-2 py-1 sm:py-1.5 text-left transition-colors cursor-pointer ${
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-3 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${
                       enabled
-                        ? 'border-amber-400 bg-[#1a1828]/95 ring-1 ring-amber-400/50'
-                        : 'border-slate-700/80 bg-[#0d131f]/88 hover:border-slate-500'
+                        ? 'border-amber-400/90 bg-[#1c1a2e]/95 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
+                        : 'border-slate-700/75 bg-[#0c121e]/88 hover:border-slate-500/90 hover:bg-[#131c2e]/95'
                     }`}
                   >
                     <span
-                      className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-t-md"
-                      style={{ backgroundColor: mut.accentColor }}
-                      aria-hidden="true"
-                    />
-                    <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] font-bold">
-                      <span className={`truncate ${enabled ? 'text-amber-200' : 'text-slate-200'}`}>
-                        {mut.shortName}
+                      className={`truncate text-xs font-semibold ${
+                        enabled ? 'text-amber-200' : 'text-slate-200'
+                      }`}
+                    >
+                      {mut.shortName}
+                    </span>
+                    {mut.shardBonus > 0 && (
+                      <span
+                        className={`font-mono-num text-[11px] font-bold shrink-0 ${
+                          enabled ? 'text-amber-300' : 'text-amber-400/85'
+                        }`}
+                      >
+                        +{mut.shardBonus}
                       </span>
-                      {mut.shardBonus > 0 && (
-                        <span className="font-mono-num text-[9px] sm:text-[10px] text-amber-300 shrink-0">
-                          +{mut.shardBonus}
-                        </span>
-                      )}
-                    </div>
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 100-Stage Campaign Browser + Favorites + Custom */}
-          <div className="mt-2 sm:mt-3">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-slate-300 uppercase">
+          {/* Section 3: 100-Stage Campaign Browser + Favorites + Custom */}
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-200">
                 <MapIcon className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                Stage Map ({activeStage.isCustom ? 'Custom' : `${activeStage.stageNumber}/${STAGE_LIST.length}`})
+                <span>
+                  Stage Map ({activeStage.isCustom ? 'Custom' : `${activeStage.stageNumber}/${STAGE_LIST.length}`})
+                </span>
               </span>
-              <span className="text-[10px] sm:text-[11px] text-slate-400 truncate max-w-full">
-                {activeStage.name} · <span className="text-amber-300">{activeStage.inspiredBy}</span>
+              <span className="text-[11px] text-slate-400 truncate max-w-full">
+                <span className="font-semibold text-slate-100">{activeStage.name}</span>
+                <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
+                <span className="text-amber-300">{activeStage.inspiredBy}</span>
               </span>
             </div>
 
             <div
-              className="grid grid-cols-3 sm:grid-cols-6 gap-1.5"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5"
               role="tablist"
               aria-label="Stage difficulty tiers and collections"
             >
@@ -475,14 +475,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                         onSelectStage(stagesInTier[0].id);
                       }
                     }}
-                    className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-left text-[10px] sm:text-xs transition-colors cursor-pointer ${
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[11px] sm:text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${
                       isActive
                         ? tier.activeTabClass
-                        : 'border-slate-700/80 bg-[#0d131f]/88 text-slate-300 hover:border-slate-500 hover:bg-[#131b2b]'
+                        : 'border-slate-700/75 bg-[#0c121e]/88 text-slate-300 hover:border-slate-500 hover:bg-[#131c2e]'
                     }`}
                   >
                     <span className="font-bold truncate">{tier.label}</span>
-                    <span className="font-mono-num text-[9px] sm:text-[10px] opacity-85 whitespace-nowrap">
+                    <span className="font-mono-num text-[10px] opacity-85 whitespace-nowrap">
                       {clearedInTier > 0 ? `${clearedInTier}/25` : tier.rangeLabel}
                     </span>
                   </button>
@@ -498,17 +498,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   setBrowseTab('Favorites');
                   setExtraPage(0);
                 }}
-                className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-left text-[10px] sm:text-xs transition-colors cursor-pointer ${
+                className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[11px] sm:text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${
                   browseTab === 'Favorites'
                     ? 'border-pink-400/60 bg-pink-500/15 text-pink-200'
-                    : 'border-slate-700/80 bg-[#0d131f]/88 text-slate-300 hover:border-slate-500'
+                    : 'border-slate-700/75 bg-[#0c121e]/88 text-slate-300 hover:border-slate-500 hover:bg-[#131c2e]'
                 }`}
               >
                 <span className="font-bold inline-flex items-center gap-1">
                   <Heart className="h-3 w-3 text-pink-400" aria-hidden="true" />
                   <span>Favs</span>
                 </span>
-                <span className="font-mono-num text-[10px] opacity-85">
+                <span className="font-mono-num text-[10.5px] opacity-85">
                   {favoriteStages.length}
                 </span>
               </button>
@@ -522,17 +522,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   setBrowseTab('Custom');
                   setExtraPage(0);
                 }}
-                className={`flex items-center justify-between gap-1 rounded-lg border px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-left text-[10px] sm:text-xs transition-colors cursor-pointer ${
+                className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[11px] sm:text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${
                   browseTab === 'Custom'
                     ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
-                    : 'border-slate-700/80 bg-[#0d131f]/88 text-slate-300 hover:border-slate-500'
+                    : 'border-slate-700/75 bg-[#0c121e]/88 text-slate-300 hover:border-slate-500 hover:bg-[#131c2e]'
                 }`}
               >
                 <span className="font-bold inline-flex items-center gap-1">
                   <Hammer className="h-3 w-3 text-cyan-300" aria-hidden="true" />
                   <span>Custom</span>
                 </span>
-                <span className="font-mono-num text-[10px] opacity-85">
+                <span className="font-mono-num text-[10.5px] opacity-85">
                   {CUSTOM_STAGE_LIST.length}
                 </span>
               </button>
@@ -540,7 +540,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
 
             {/* 5-Stage Range Pages within Active Tier */}
             {tabStages.length > 0 && (
-              <div className="mt-1.5 flex items-center justify-between gap-2">
+              <div className="mt-2 flex items-center justify-between gap-2">
                 <div
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap"
                   role="navigation"
@@ -562,10 +562,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                             onSelectStage(first.id);
                           }
                         }}
-                        className={`rounded-md border px-2 py-0.5 sm:px-2.5 sm:py-1 font-mono-num text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`rounded-md border px-2.5 py-1 font-mono-num text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0 ${
                           isCurrentPage
-                            ? 'border-amber-400/75 bg-amber-500/20 text-amber-200'
-                            : 'border-slate-700/80 bg-[#0d131f]/80 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                            ? 'border-amber-400/80 bg-amber-500/20 text-amber-200'
+                            : 'border-slate-700/75 bg-[#0c121e]/85 text-slate-400 hover:border-slate-500 hover:text-slate-200'
                         }`}
                       >
                         {isSpecialTab
@@ -581,16 +581,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
               </div>
             )}
 
-            {/* Visible Stage Cards with Sibling Favorite Star Button */}
+            {/* Visible Stage Cards */}
             {visibleStages.length === 0 ? (
-              <div className="mt-1.5 rounded-lg border border-slate-800 bg-[#0d131f]/90 p-3 text-center text-xs text-slate-400">
+              <div className="mt-2 rounded-xl border border-slate-800 bg-[#0c121e]/92 p-4 text-center text-xs text-slate-400">
                 {browseTab === 'Favorites'
-                  ? 'No favorite stages pinned yet — click the star icon on any map card to pin it!'
-                  : 'No custom maps created yet — open Map Workshop below to design your own battlefield!'}
+                  ? 'No favorite stages pinned yet — click the heart icon on any map card to pin it.'
+                  : 'No custom maps created yet — open Map Workshop below to design your own battlefield.'}
               </div>
             ) : (
               <div
-                className="mt-1.5 flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-5 sm:overflow-visible sm:pb-0"
+                className="mt-2 flex gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-5 sm:overflow-visible sm:pb-0"
                 role="radiogroup"
                 aria-label="Select battle stage map"
               >
@@ -604,10 +604,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                   return (
                     <div
                       key={stage.id}
-                      className={`relative flex w-[136px] shrink-0 sm:w-auto sm:shrink flex-col rounded-lg border p-1.5 sm:p-2 transition-colors ${
+                      className={`relative flex w-[164px] shrink-0 sm:w-auto sm:shrink flex-col rounded-xl border p-2 transition-all duration-150 ${
                         selected
-                          ? 'border-amber-400 bg-[#151e2e]/95 ring-1 ring-amber-400/60 shadow-lg'
-                          : 'border-slate-700/80 bg-[#0d131f]/88 hover:border-slate-500 hover:bg-[#131b2b]/95'
+                          ? 'border-amber-400/90 bg-[#172133]/95 shadow-[0_0_18px_rgba(245,158,11,0.18)]'
+                          : 'border-slate-700/75 bg-[#0c121e]/90 hover:border-slate-500 hover:bg-[#131c2e]/95'
                       }`}
                     >
                       <button
@@ -616,13 +616,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                         aria-checked={selected}
                         aria-label={`Select ${stage.isCustom ? stage.name : `Stage ${stage.stageNumber}: ${stage.name}`}, ${stage.difficultyLabel}`}
                         onClick={() => onSelectStage(stage.id)}
-                        className="flex flex-1 flex-col text-left cursor-pointer"
+                        className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg cursor-pointer"
                       >
-                        <div className="w-full overflow-hidden rounded">
+                        <div className="w-full overflow-hidden rounded-md border border-slate-800/80">
                           <StageMiniMap stage={stage} className="w-full h-auto" />
                         </div>
 
-                        <div className="mt-1 flex items-center justify-between gap-1 text-[10px] font-semibold">
+                        <div className="mt-1.5 flex items-center justify-between gap-1 text-[10.5px] font-semibold">
                           <span className="inline-flex items-center gap-1 font-mono-num text-slate-400">
                             <span>{stage.isCustom ? 'CUSTOM' : `STAGE ${stage.stageNumber}`}</span>
                             {stars > 0 ? (
@@ -655,14 +655,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                         </div>
 
                         <div
-                          className={`mt-0.5 pr-5 truncate text-xs font-bold ${
+                          className={`mt-0.5 truncate text-xs font-bold ${
                             selected ? 'text-amber-200' : 'text-slate-100'
                           }`}
                         >
                           {stage.name}
                         </div>
 
-                        <div className="mt-0.5 truncate text-[10px] text-slate-400">
+                        <div className="mt-0.5 truncate text-[10.5px] text-slate-400">
                           {stage.inspiredBy}
                         </div>
                       </button>
@@ -673,10 +673,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
                         aria-pressed={isFav}
                         aria-label={`${isFav ? 'Remove from' : 'Pin to'} favorites: ${stage.name}`}
                         title={isFav ? 'Unpin favorite map' : 'Pin favorite map'}
-                        className="absolute top-2 right-2 rounded bg-black/75 p-1 text-slate-300 hover:text-pink-400 cursor-pointer"
+                        className="absolute top-3 right-3 flex h-7 w-7 items-center justify-center rounded-md bg-black/75 text-slate-300 transition-colors hover:text-pink-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400 cursor-pointer"
                       >
                         <Heart
-                          className={`h-3 w-3 ${isFav ? 'fill-pink-500 text-pink-400' : ''}`}
+                          className={`h-3.5 w-3.5 ${isFav ? 'fill-pink-500 text-pink-400' : ''}`}
                           aria-hidden="true"
                         />
                       </button>
@@ -686,90 +686,94 @@ export const TitleScreen: React.FC<TitleScreenProps> = React.memo(({
               </div>
             )}
 
-            <p className="mt-1 text-[11px] text-slate-400 truncate [@media(max-height:520px)]:hidden">
+            <p className="mt-1.5 text-xs text-slate-400 truncate [@media(max-height:520px)]:hidden">
               {activeStage.description}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Pinned Bottom Action Bar & Safe Margin Control Hint (always visible above fold on mobile & tablet) */}
+      {/* Pinned Bottom Action Bar (Clear Primary CTA + Secondary Citadel Tools) */}
       <div
-        className="relative z-10 shrink-0 border-t border-slate-800/75 bg-[#080b11]/92 px-3 pt-2 sm:px-8 lg:px-14 [@media(max-height:520px)]:pt-1.5"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
+        className="relative z-10 shrink-0 border-t border-slate-800/80 bg-[#080b11]/94 px-4 pt-2.5 sm:px-8 lg:px-12 backdrop-blur-md [@media(max-height:520px)]:pt-1.5"
+        style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom, 0px))' }}
       >
-        <div className="mx-auto flex w-full max-w-4xl lg:mx-0 flex-wrap items-center gap-1.5 [@media(max-height:520px)]:flex-nowrap [@media(max-height:520px)]:overflow-x-auto">
-          <button
-            type="button"
-            data-start="true"
-            onClick={onStart}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 sm:px-3.5 py-2 [@media(max-height:520px)]:py-1.5 text-xs sm:text-sm font-bold text-slate-950 shadow-lg transition-transform duration-150 hover:bg-amber-400 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Swords className="h-4 w-4" aria-hidden="true" />
-            <span>
-              Start {activeMode.shortName} · {activeStage.isCustom ? activeStage.name.slice(0, 14) : `S${activeStage.stageNumber}`}
-            </span>
-          </button>
+        <div className="mx-auto flex w-full max-w-5xl lg:mx-0 flex-wrap items-center justify-between gap-2 [@media(max-height:520px)]:flex-nowrap [@media(max-height:520px)]:overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 [@media(max-height:520px)]:flex-nowrap">
+            <button
+              type="button"
+              data-start="true"
+              onClick={onStart}
+              className="inline-flex min-h-[42px] [@media(max-height:520px)]:min-h-[34px] items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-amber-400 to-amber-500 px-5 py-2 text-xs sm:text-sm font-bold text-slate-950 shadow-[0_4px_18px_rgba(245,158,11,0.28)] transition-all duration-150 hover:from-amber-300 hover:to-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Swords className="h-4 w-4" aria-hidden="true" />
+              <span>
+                Start {activeMode.shortName} · {activeStage.isCustom ? activeStage.name.slice(0, 14) : `S${activeStage.stageNumber}`}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="title-mastery-btn"
-            onClick={onOpenMastery}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#121826]/90 px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-            <span>Mastery</span>
-            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-amber-300">
-              {masteryShards}
-            </span>
-          </button>
+            <div className="hidden sm:block h-6 w-px bg-slate-800 mx-0.5" aria-hidden="true" />
 
-          <button
-            type="button"
-            data-testid="title-workshop-btn"
-            onClick={onOpenWorkshop}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-[#121826]/90 px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-xs font-semibold text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Hammer className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
-            <span>Map Workshop</span>
-          </button>
+            <button
+              type="button"
+              data-testid="title-mastery-btn"
+              onClick={onOpenMastery}
+              className="inline-flex min-h-[40px] [@media(max-height:520px)]:min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/45 bg-[#121826]/92 px-3 py-2 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-300 hover:bg-[#192236] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              <span>Mastery</span>
+              <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                {masteryShards}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenForge}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-            <span>Arcane Forge</span>
-          </button>
+            <button
+              type="button"
+              data-testid="title-workshop-btn"
+              onClick={onOpenWorkshop}
+              className="inline-flex min-h-[40px] [@media(max-height:520px)]:min-h-[34px] items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-[#121826]/92 px-3 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:border-cyan-300 hover:bg-[#192236] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Hammer className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+              <span>Map Workshop</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenAchievements}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Trophy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-            <span className="hidden sm:inline [@media(max-height:520px)]:hidden lg:inline">Achievements</span>
-            <span className="font-mono-num text-[11px] text-slate-400">
-              {unlockedAchievementsCount}/{totalAchievementsCount}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={onOpenForge}
+              className="inline-flex min-h-[40px] [@media(max-height:520px)]:min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#121826]/92 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/55 hover:bg-[#192236] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <span>Arcane Forge</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Open audio and game settings"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600/80 bg-[#121826]/90 px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/60 hover:bg-[#192236] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Settings className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
-            <span className="hidden sm:inline">Settings</span>
-          </button>
+            <button
+              type="button"
+              onClick={onOpenAchievements}
+              className="inline-flex min-h-[40px] [@media(max-height:520px)]:min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#121826]/92 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/55 hover:bg-[#192236] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              <span className="hidden sm:inline [@media(max-height:520px)]:hidden lg:inline">Achievements</span>
+              <span className="font-mono-num text-[11px] text-slate-400">
+                {unlockedAchievementsCount}/{totalAchievementsCount}
+              </span>
+            </button>
 
-          <PWAInstallButton variant="title" />
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Open audio and game settings"
+              className="inline-flex min-h-[40px] [@media(max-height:520px)]:min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#121826]/92 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-amber-400/55 hover:bg-[#192236] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Settings className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+              <span className="hidden sm:inline">Settings</span>
+            </button>
+
+            <PWAInstallButton variant="title" />
+          </div>
         </div>
 
-        <p className="hidden md:block [@media(max-height:520px)]:hidden mx-auto mt-1.5 w-full max-w-4xl lg:mx-0 text-[11px] text-slate-400 truncate">
-          Click Pad to Deploy · 1-0 Hero · U Hero Ultimate · T Priority · Q/W/E/F Spell · A Auto-Wave · Space Wave · P Pause
+        <p className="hidden md:block [@media(max-height:520px)]:hidden mx-auto mt-2 w-full max-w-5xl lg:mx-0 text-[11px] text-slate-400 truncate">
+          Click Pad to Deploy · 1–0 Hero · U Ultimate · T Priority · Q/W/E/F Spells · A Auto-Wave · Space Start Wave · P Pause
         </p>
       </div>
     </div>

@@ -57,12 +57,12 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = React.memo(({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="outcome-modal-title"
     >
-      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl border border-amber-500/35 bg-[#101622] p-4 sm:p-6 shadow-2xl">
+      <div className="animate-modal-in max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-500/40 bg-[#0f1522]/96 p-4 sm:p-6 shadow-2xl">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {isVictory ? (

@@ -176,12 +176,12 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="arcane-forge-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-amber-500/35 bg-[#0e1420] text-slate-100 shadow-2xl">
+      <div className="animate-modal-in flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-amber-500/40 bg-[#0f1522]/96 text-slate-100 shadow-2xl">
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-4 border-b border-slate-800 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -195,7 +195,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Arcane Forge"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -345,7 +345,7 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
                     <span>Upload Image</span>
                   </button>
 
-                  {HERO_LIST.filter((hero) => Boolean(hero.portraitSrc)).map((hero) => (
+                  {HERO_LIST.slice(0, 10).map((hero) => (
                     <button
                       key={hero.id}
                       type="button"
@@ -357,6 +357,25 @@ export const ArcaneForgeModal: React.FC<ArcaneForgeModalProps> = ({
                       Edit {hero.name}
                     </button>
                   ))}
+
+                  <select
+                    aria-label="Edit any Dota 2 hero portrait"
+                    value=""
+                    onChange={(e) => {
+                      const picked = HERO_LIST.find((h) => h.id === e.target.value);
+                      if (picked?.portraitSrc) {
+                        void handleLoadHeroPortrait(picked.id, picked.name, picked.portraitSrc);
+                      }
+                    }}
+                    className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-medium text-slate-200 focus:border-amber-400 focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Edit any hero ({HERO_LIST.length})...</option>
+                    {HERO_LIST.map((hero) => (
+                      <option key={hero.id} value={hero.id}>
+                        {hero.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {sourceImageDataUrl && (

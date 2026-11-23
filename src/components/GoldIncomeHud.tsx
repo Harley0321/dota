@@ -131,7 +131,7 @@ export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = React.memo(({
           e.currentTarget.blur();
           setExpanded((prev) => !prev);
         }}
-        className={`flex items-center gap-1.5 rounded-md border px-2 py-1 shadow-md transition-colors cursor-pointer ${
+        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 shadow-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
           expanded
             ? 'border-amber-400/70 bg-[#121926]'
             : 'border-amber-500/25 bg-[#0c1018]/92 hover:border-amber-400/50'
@@ -217,7 +217,7 @@ export const GoldIncomeHud: React.FC<GoldIncomeHudProps> = React.memo(({
         <div
           role="region"
           aria-label="Gold Income Per Wave Chart"
-          className="fixed sm:absolute left-1.5 sm:left-0 top-[74px] sm:top-full sm:mt-1.5 z-30 w-[328px] max-w-[calc(100vw-12px)] rounded-lg border border-amber-500/40 bg-[#0c1018]/96 p-3 text-slate-100 shadow-2xl"
+          className="animate-modal-in fixed sm:absolute left-1.5 sm:left-0 top-[74px] sm:top-full sm:mt-1.5 z-30 w-[328px] max-w-[calc(100vw-12px)] rounded-xl border border-amber-500/40 bg-[#0c1018]/96 backdrop-blur-md p-3 text-slate-100 shadow-2xl"
         >
           <div className="flex items-center justify-between gap-2">
             <div>

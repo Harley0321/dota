@@ -1513,6 +1513,8 @@ export class GameEngine {
       disabledTimer: 0,
       angle: 0,
       recoil: 0,
+      attackSeq: 0,
+      ultCastTimer: 0,
       targetPriority: 'first',
       activeTargetId: null,
       kills: 0,
@@ -1748,6 +1750,8 @@ export class GameEngine {
     const actualCd = Number(Math.max(4, ult.cooldown * cdMult).toFixed(1));
     tower.ultMaxCooldown = actualCd;
     tower.ultCooldown = actualCd;
+    tower.ultCastTimer = 0.72;
+    tower.recoil = 1;
 
     const tx = tower.col + 0.5;
     const ty = tower.row + 0.5;
@@ -3563,6 +3567,9 @@ export class GameEngine {
     for (let i = 0; i < this.towers.length; i++) {
       const tower = this.towers[i];
       tower.recoil = Math.max(0, tower.recoil - dt * 6);
+      if ((tower.ultCastTimer ?? 0) > 0) {
+        tower.ultCastTimer = Math.max(0, (tower.ultCastTimer ?? 0) - dt);
+      }
       tower.cooldown = Math.max(0, tower.cooldown - dt);
       if (tower.ultActiveTimer > 0) {
         tower.ultActiveTimer = Math.max(0, tower.ultActiveTimer - dt);
@@ -3609,6 +3616,7 @@ export class GameEngine {
         if (tower.cooldown <= 0) {
           tower.cooldown = 1 / stats.attackRate;
           tower.recoil = 1;
+          tower.attackSeq = (tower.attackSeq ?? 0) + 1;
           const isCrit = Math.random() < stats.critChance;
           const dmg = Math.round(stats.damage * (isCrit ? stats.critMultiplier : 1));
           gameAudio.playHeroAttack(tower.heroId);

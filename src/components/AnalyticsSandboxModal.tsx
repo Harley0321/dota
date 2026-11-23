@@ -45,7 +45,7 @@ export const AnalyticsSandboxModal: React.FC<AnalyticsSandboxModalProps> = React
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
         role="dialog"
         aria-modal="true"
         aria-labelledby="analytics-sandbox-title"
@@ -54,11 +54,11 @@ export const AnalyticsSandboxModal: React.FC<AnalyticsSandboxModalProps> = React
           if (e.target === e.currentTarget) onClose();
         }}
       >
-        <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-amber-500/40 bg-[#101622] text-slate-100 shadow-2xl">
+        <div className="animate-modal-in flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-amber-500/40 bg-[#0f1522]/96 text-slate-100 shadow-2xl">
           {/* Header */}
           <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-400/40 bg-sky-500/15">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/40 bg-sky-500/15">
                 <BarChart3 className="h-5 w-5 text-sky-300" aria-hidden="true" />
               </div>
               <div>
@@ -78,7 +78,7 @@ export const AnalyticsSandboxModal: React.FC<AnalyticsSandboxModalProps> = React
               type="button"
               onClick={onClose}
               aria-label="Close combat analytics and sandbox modal"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

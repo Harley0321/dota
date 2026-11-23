@@ -1123,6 +1123,53 @@ function drawTower(
   ctx.stroke();
   ctx.globalAlpha = 1;
 
+  const ultCastTimer = tower.ultCastTimer ?? 0;
+
+  // Battlefield movement signature bursts (spin vortex, blink streak, slam ground shock)
+  if (
+    ultCastTimer > 0 &&
+    (tower.heroId === 'juggernaut' || tower.heroId === 'axe' || tower.heroId === 'kez')
+  ) {
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(timeSec * 14);
+    ctx.strokeStyle = tower.heroId === 'axe' ? 'rgba(239, 68, 68, 0.78)' : 'rgba(251, 191, 36, 0.78)';
+    ctx.lineWidth = Math.max(2, vp.tileSize * 0.065);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 1.15, 0, Math.PI * 1.45);
+    ctx.stroke();
+    ctx.restore();
+  } else if (
+    (tower.recoil > 0.45 || ultCastTimer > 0) &&
+    (tower.heroId === 'phantom_assassin' ||
+      tower.heroId === 'anti_mage' ||
+      tower.heroId === 'riki' ||
+      tower.heroId === 'void_spirit')
+  ) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.48)';
+    ctx.lineWidth = Math.max(2, vp.tileSize * 0.075);
+    ctx.beginPath();
+    ctx.moveTo(rx - Math.cos(tower.angle) * vp.tileSize * 0.34, ry - Math.sin(tower.angle) * vp.tileSize * 0.34);
+    ctx.lineTo(rx, ry);
+    ctx.stroke();
+    ctx.restore();
+  } else if (
+    (tower.recoil > 0.45 || ultCastTimer > 0) &&
+    (tower.heroId === 'earthwarden' ||
+      tower.heroId === 'primal_beast' ||
+      tower.heroId === 'centaur_warrunner')
+  ) {
+    const slamAlpha = Math.max(tower.recoil, ultCastTimer / 0.72) * 0.52;
+    ctx.save();
+    ctx.strokeStyle = `rgba(251, 191, 36, ${slamAlpha})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(rx, ry + radius * 0.25, radius * 1.12, radius * 0.56, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Upright animated heroic Dota 2 character (standing tall over Rune pedestal, aiming weapon, lunging on attack)
   ctx.save();
   ctx.translate(rx, ry - vp.tileSize * 0.11);
@@ -1136,6 +1183,9 @@ function drawTower(
     aimAngle: tower.angle,
     ultActive: tower.ultActiveTimer > 0,
     isParagon: Boolean(tower.isParagon),
+    attackSeq: tower.attackSeq ?? 0,
+    ultCastTimer,
+    activeTarget: tower.activeTargetId !== null,
   });
   ctx.restore();
 

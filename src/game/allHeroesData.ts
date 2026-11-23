@@ -65,6 +65,16 @@ export type HeroWeaponStyle =
   | 'flail'
   | 'lute';
 
+export type HeroBodyForm =
+  | 'biped'
+  | 'mounted'
+  | 'quadruped'
+  | 'serpent'
+  | 'arachnid'
+  | 'flying'
+  | 'mech_walker'
+  | 'double_ogre';
+
 export interface HeroVisualSpec {
   body: HeroBodyArchetype;
   head: HeroHeadgearStyle;
@@ -77,6 +87,9 @@ export interface HeroVisualSpec {
   glowColor: string;
   hasWings?: boolean;
   hasShield?: boolean;
+  form?: HeroBodyForm;
+  mountColor?: string;
+  mountAccent?: string;
 }
 
 interface ExtraHeroEntry {
@@ -159,7 +172,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Greevil Frenzy', '+28% Attack Speed · +14% Crit', { bonusAttackSpeedPct: 0.28, bonusCritChance: 0.14, bonusCritMultiplier: 2.0 }),
       t('Goblin Alchemy', '+0.4 Rng · -25% Ult CD', { bonusRange: 0.4, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'goggles', weapon: 'dual_blades', primary: '#78350f', secondary: '#eab308', skin: '#a16207', cloak: '#451a03', weaponColor: '#fde047', glowColor: '#facc15' },
+    vis: { body: 'beast', head: 'goggles', weapon: 'dual_blades', primary: '#78350f', secondary: '#eab308', skin: '#a16207', cloak: '#451a03', weaponColor: '#fde047', glowColor: '#facc15', form: 'double_ogre', mountColor: '#ca8a04', mountAccent: '#fde047' },
   },
   {
     id: 'axe',
@@ -245,7 +258,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Retaliate', '+22% Armor Pierce · +18% Crit', { bonusArmorPierce: 0.22, bonusCritChance: 0.18, bonusCritMultiplier: 2.1 }),
       t('Warhorse Charge', '+0.45 Rng · -25% Ult CD', { bonusRange: 0.45, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'horns', weapon: 'axe', primary: '#7c2d12', secondary: '#d97706', skin: '#9a3412', weaponColor: '#fbbf24', glowColor: '#f59e0b', hasShield: true },
+    vis: { body: 'beast', head: 'horns', weapon: 'axe', primary: '#7c2d12', secondary: '#d97706', skin: '#9a3412', weaponColor: '#fbbf24', glowColor: '#f59e0b', hasShield: true, form: 'quadruped', mountColor: '#7c2d12', mountAccent: '#d97706' },
   },
   {
     id: 'chaos_knight',
@@ -274,7 +287,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Armageddon Crit', '+16% Crit · 2.6x Crit Mult', { bonusCritChance: 0.16, bonusCritMultiplier: 2.6 }),
       t('Fundamental Army', '+24% SPD · -25% Ult CD', { bonusAttackSpeedPct: 0.24, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'demon', head: 'helm', weapon: 'flail', primary: '#450a0a', secondary: '#ef4444', skin: '#1e293b', cloak: '#7f1d1d', weaponColor: '#f87171', glowColor: '#ef4444', hasShield: true },
+    vis: { body: 'demon', head: 'helm', weapon: 'flail', primary: '#450a0a', secondary: '#ef4444', skin: '#1e293b', cloak: '#7f1d1d', weaponColor: '#f87171', glowColor: '#ef4444', hasShield: true, form: 'mounted', mountColor: '#1e1b2e', mountAccent: '#ef4444' },
   },
   {
     id: 'dawnbreaker',
@@ -777,7 +790,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Slithereen Crush', '+0.55 Splash AoE · +20% Slow', { bonusSplashRadius: 0.55, bonusSlowPct: 0.2 }),
       t('Deep Guardian', '+0.4 Rng · -25% Ult CD', { bonusRange: 0.4, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'crest', weapon: 'spear', primary: '#1e3a8a', secondary: '#38bdf8', skin: '#3b82f6', weaponColor: '#93c5fd', glowColor: '#60a5fa' },
+    vis: { body: 'beast', head: 'crest', weapon: 'spear', primary: '#1e3a8a', secondary: '#38bdf8', skin: '#3b82f6', weaponColor: '#93c5fd', glowColor: '#60a5fa', form: 'serpent', mountColor: '#1e3a8a', mountAccent: '#38bdf8' },
   },
   {
     id: 'spirit_breaker',
@@ -867,7 +880,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Second Chakram', '+0.55 AoE · +22% Slow', { bonusSplashRadius: 0.55, bonusSlowPct: 0.22 }),
       t('Reactive Shred', '+16% Crit · -25% Ult CD', { bonusCritChance: 0.16, bonusCritMultiplier: 2.1, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'mech', head: 'goggles', weapon: 'axe', primary: '#92400e', secondary: '#fbbf24', skin: '#b45309', weaponColor: '#e2e8f0', glowColor: '#f59e0b' },
+    vis: { body: 'mech', head: 'goggles', weapon: 'axe', primary: '#92400e', secondary: '#fbbf24', skin: '#b45309', weaponColor: '#e2e8f0', glowColor: '#f59e0b', form: 'mech_walker', mountColor: '#475569', mountAccent: '#f97316' },
   },
   {
     id: 'tiny',
@@ -987,7 +1000,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Atrophy Aura', '+26% Armor Pierce · +20% SPD', { bonusArmorPierce: 0.26, bonusAttackSpeedPct: 0.2 }),
       t('Dark Rift', '+0.45 Rng · -25% Ult CD', { bonusRange: 0.45, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'demon', head: 'horns', weapon: 'spear', primary: '#14532d', secondary: '#22c55e', skin: '#334155', weaponColor: '#4ade80', glowColor: '#22c55e' },
+    vis: { body: 'demon', head: 'horns', weapon: 'spear', primary: '#14532d', secondary: '#22c55e', skin: '#334155', weaponColor: '#4ade80', glowColor: '#22c55e', form: 'quadruped', mountColor: '#14532d', mountAccent: '#4ade80' },
   },
   {
     id: 'undying',
@@ -1193,7 +1206,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Spin Web', '+0.55 Rng · True Sight', { bonusRange: 0.55, grantTrueSight: true }),
       t('Necrotic Venom', '+25% Pierce · -24% Ult CD', { bonusArmorPierce: 0.25, ultCooldownMult: 0.76 }),
     ],
-    vis: { body: 'beast', head: 'crown', weapon: 'claws', primary: '#3b0764', secondary: '#c084fc', skin: '#1e1b4b', weaponColor: '#e9d5ff', glowColor: '#a855f7' },
+    vis: { body: 'beast', head: 'crown', weapon: 'claws', primary: '#3b0764', secondary: '#c084fc', skin: '#1e1b4b', weaponColor: '#e9d5ff', glowColor: '#a855f7', form: 'arachnid', mountColor: '#1e1b4b', mountAccent: '#a855f7' },
   },
   {
     id: 'clinkz',
@@ -1310,7 +1323,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Homing Missile', '+0.45s Stun · +22% Pierce', { bonusStunDuration: 0.45, bonusArmorPierce: 0.22 }),
       t('Afterburner', 'True Sight · -25% Ult CD', { grantTrueSight: true, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#854d0e', secondary: '#facc15', skin: '#fdba74', weaponColor: '#e2e8f0', glowColor: '#fde047' },
+    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#854d0e', secondary: '#facc15', skin: '#fdba74', weaponColor: '#e2e8f0', glowColor: '#fde047', form: 'mech_walker', mountColor: '#78350f', mountAccent: '#facc15' },
   },
   {
     id: 'hoodwink',
@@ -1430,7 +1443,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Lucent Beam', '+0.4s Stun · +22% SPD', { bonusStunDuration: 0.4, bonusAttackSpeedPct: 0.22 }),
       t('Selemene Eclipse', '+20% Pierce · -25% Ult CD', { bonusArmorPierce: 0.2, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'knight', head: 'crest', weapon: 'dual_blades', primary: '#1e3a8a', secondary: '#93c5fd', skin: '#e2e8f0', cloak: '#312e81', weaponColor: '#bfdbfe', glowColor: '#60a5fa', hasShield: true },
+    vis: { body: 'knight', head: 'crest', weapon: 'dual_blades', primary: '#1e3a8a', secondary: '#93c5fd', skin: '#e2e8f0', cloak: '#312e81', weaponColor: '#bfdbfe', glowColor: '#60a5fa', hasShield: true, form: 'mounted', mountColor: '#1e1b4b', mountAccent: '#93c5fd' },
   },
   {
     id: 'medusa',
@@ -1461,7 +1474,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Gorgon Venom', '+22% Slow · +0.4s Stun', { bonusSlowPct: 0.22, bonusStunDuration: 0.4 }),
       t('Mana Shield Reach', '+24% SPD · +0.55 Rng', { bonusAttackSpeedPct: 0.24, bonusRange: 0.55 }),
     ],
-    vis: { body: 'ranger', head: 'crown', weapon: 'bow', primary: '#065f46', secondary: '#34d399', skin: '#6ee7b7', weaponColor: '#a7f3d0', glowColor: '#10b981' },
+    vis: { body: 'ranger', head: 'crown', weapon: 'bow', primary: '#065f46', secondary: '#34d399', skin: '#6ee7b7', weaponColor: '#a7f3d0', glowColor: '#10b981', form: 'serpent', mountColor: '#065f46', mountAccent: '#34d399' },
   },
   {
     id: 'meepo',
@@ -1518,7 +1531,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Leap Attack', '+28% Attack Speed · +0.5 Rng', { bonusAttackSpeedPct: 0.28, bonusRange: 0.5 }),
       t('Moonlight Shadow', 'True Sight · -25% Ult CD', { grantTrueSight: true, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'ranger', head: 'crown', weapon: 'bow', primary: '#1e3a8a', secondary: '#e2e8f0', skin: '#fed7aa', cloak: '#3b82f6', weaponColor: '#bae6fd', glowColor: '#93c5fd' },
+    vis: { body: 'ranger', head: 'crown', weapon: 'bow', primary: '#1e3a8a', secondary: '#e2e8f0', skin: '#fed7aa', cloak: '#3b82f6', weaponColor: '#bae6fd', glowColor: '#93c5fd', form: 'mounted', mountColor: '#e2e8f0', mountAccent: '#93c5fd' },
   },
   {
     id: 'monkey_king',
@@ -1609,7 +1622,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Mirror Blades', '+28% Attack Speed · +20% DMG', { bonusAttackSpeedPct: 0.28, bonusDamagePct: 0.2 }),
       t('Deluge Encore', '+0.45 Rng · -25% Ult CD', { bonusRange: 0.45, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'spirit', head: 'crest', weapon: 'dual_blades', primary: '#0f766e', secondary: '#5eead4', skin: '#2dd4bf', weaponColor: '#99f6e4', glowColor: '#14b8a6' },
+    vis: { body: 'spirit', head: 'crest', weapon: 'dual_blades', primary: '#0f766e', secondary: '#5eead4', skin: '#2dd4bf', weaponColor: '#99f6e4', glowColor: '#14b8a6', form: 'serpent', mountColor: '#0f766e', mountAccent: '#5eead4' },
   },
   {
     id: 'phantom_lancer',
@@ -1972,7 +1985,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Corrosive Skin', '+24% Attack Speed · True Sight', { bonusAttackSpeedPct: 0.24, grantTrueSight: true }),
       t('Nether Reach', '+0.55 Rng · -25% Ult CD', { bonusRange: 0.55, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'spirit', head: 'crest', weapon: 'orb', primary: '#14532d', secondary: '#4ade80', skin: '#22c55e', weaponColor: '#86efac', glowColor: '#4ade80', hasWings: true },
+    vis: { body: 'spirit', head: 'crest', weapon: 'orb', primary: '#14532d', secondary: '#4ade80', skin: '#22c55e', weaponColor: '#86efac', glowColor: '#4ade80', hasWings: true, form: 'serpent', mountColor: '#166534', mountAccent: '#4ade80' },
   },
   {
     id: 'weaver',
@@ -2000,7 +2013,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Shukuchi', '+0.55 Rng · True Sight', { bonusRange: 0.55, grantTrueSight: true }),
       t('Loom Crit', '+18% Crit · -25% Ult CD', { bonusCritChance: 0.18, bonusCritMultiplier: 2.3, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'antlers', weapon: 'orb', primary: '#155e75', secondary: '#22d3ee', skin: '#06b6d4', weaponColor: '#a5f3fc', glowColor: '#67e8f9' },
+    vis: { body: 'beast', head: 'antlers', weapon: 'orb', primary: '#155e75', secondary: '#22d3ee', skin: '#06b6d4', weaponColor: '#a5f3fc', glowColor: '#67e8f9', form: 'arachnid', mountColor: '#155e75', mountAccent: '#22d3ee' },
   },
 
   // ==================== INTELLIGENCE (31) ====================
@@ -2062,7 +2075,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Test of Faith', '+0.6 Rng · +0.45 AoE', { bonusRange: 0.6, bonusSplashRadius: 0.45 }),
       t('Obelis Decree', '+0.4s Stun · -25% Ult CD', { bonusStunDuration: 0.4, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'mage', head: 'halo', weapon: 'staff', primary: '#1e3a8a', secondary: '#fbbf24', skin: '#fed7aa', cloak: '#e2e8f0', weaponColor: '#fef08a', glowColor: '#fde047' },
+    vis: { body: 'mage', head: 'halo', weapon: 'staff', primary: '#1e3a8a', secondary: '#fbbf24', skin: '#fed7aa', cloak: '#e2e8f0', weaponColor: '#fef08a', glowColor: '#fde047', form: 'mounted', mountColor: '#b45309', mountAccent: '#fde047' },
   },
   {
     id: 'dark_seer',
@@ -2182,7 +2195,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Kinetic Field', '+22% Slow · +0.4s Stun', { bonusSlowPct: 0.22, bonusStunDuration: 0.4 }),
       t('Glimpse Reach', '+0.55 Rng · -25% Ult CD', { bonusRange: 0.55, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'mage', head: 'horns', weapon: 'staff', primary: '#0c4a6e', secondary: '#38bdf8', skin: '#dc2626', weaponColor: '#7dd3fc', glowColor: '#38bdf8' },
+    vis: { body: 'mage', head: 'horns', weapon: 'staff', primary: '#0c4a6e', secondary: '#38bdf8', skin: '#dc2626', weaponColor: '#7dd3fc', glowColor: '#38bdf8', form: 'mounted', mountColor: '#0c4a6e', mountAccent: '#38bdf8' },
   },
   {
     id: 'enchantress',
@@ -2210,7 +2223,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Enchant Slow', '+24% Slow · +0.4 AoE', { bonusSlowPct: 0.24, bonusSplashRadius: 0.4 }),
       t('Untouchable', 'True Sight · -25% Ult CD', { grantTrueSight: true, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'ranger', head: 'antlers', weapon: 'spear', primary: '#15803d', secondary: '#fde047', skin: '#fed7aa', weaponColor: '#86efac', glowColor: '#4ade80' },
+    vis: { body: 'ranger', head: 'antlers', weapon: 'spear', primary: '#15803d', secondary: '#fde047', skin: '#fed7aa', weaponColor: '#86efac', glowColor: '#4ade80', form: 'quadruped', mountColor: '#b45309', mountAccent: '#fef3c7' },
   },
   {
     id: 'grimstroke',
@@ -2271,7 +2284,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Pure Macropyre', '+26% Armor Pierce · +24% DMG', { bonusArmorPierce: 0.26, bonusDamagePct: 0.24 }),
       t('Twin Heads', '+24% SPD · -25% Ult CD', { bonusAttackSpeedPct: 0.24, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'spirit', head: 'horns', weapon: 'orb', primary: '#1d4ed8', secondary: '#f97316', skin: '#38bdf8', weaponColor: '#fb923c', glowColor: '#60a5fa', hasWings: true },
+    vis: { body: 'spirit', head: 'horns', weapon: 'orb', primary: '#1d4ed8', secondary: '#f97316', skin: '#38bdf8', weaponColor: '#fb923c', glowColor: '#60a5fa', hasWings: true, form: 'flying', mountColor: '#1e3a8a', mountAccent: '#f97316' },
   },
   {
     id: 'keeper_of_the_light',
@@ -2302,7 +2315,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Blinding Light', '+0.45s Stun · +22% Slow', { bonusStunDuration: 0.45, bonusSlowPct: 0.22 }),
       t('Solar Bind', '+0.55 Rng · +24% Pierce', { bonusRange: 0.55, bonusArmorPierce: 0.24 }),
     ],
-    vis: { body: 'mage', head: 'hood', weapon: 'staff', primary: '#e2e8f0', secondary: '#fde047', skin: '#fef08a', cloak: '#38bdf8', weaponColor: '#fef9c3', glowColor: '#fde047' },
+    vis: { body: 'mage', head: 'hood', weapon: 'staff', primary: '#e2e8f0', secondary: '#fde047', skin: '#fef08a', cloak: '#38bdf8', weaponColor: '#fef9c3', glowColor: '#fde047', form: 'mounted', mountColor: '#e2e8f0', mountAccent: '#fde047' },
   },
   {
     id: 'leshrac',
@@ -2331,7 +2344,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Lightning Storm', '+2 Chain Bounces · +20 Chain Dmg', { bonusChainTargets: 2, bonusChainDamage: 20 }),
       t('Nihilism Pierce', '+26% Armor Pierce · -25% Ult CD', { bonusArmorPierce: 0.26, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'spirit', head: 'horns', weapon: 'staff', primary: '#1e3a8a', secondary: '#60a5fa', skin: '#93c5fd', weaponColor: '#bfdbfe', glowColor: '#3b82f6' },
+    vis: { body: 'spirit', head: 'horns', weapon: 'staff', primary: '#1e3a8a', secondary: '#60a5fa', skin: '#93c5fd', weaponColor: '#bfdbfe', glowColor: '#3b82f6', form: 'quadruped', mountColor: '#1e3a8a', mountAccent: '#60a5fa' },
   },
   {
     id: 'lich',
@@ -2512,7 +2525,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Astral Imprison', '+0.55s Stun · +0.45 AoE', { bonusStunDuration: 0.55, bonusSplashRadius: 0.45 }),
       t('Outworld Reach', '+0.6 Rng · +15% Crit', { bonusRange: 0.6, bonusCritChance: 0.15, bonusCritMultiplier: 2.1 }),
     ],
-    vis: { body: 'demon', head: 'horns', weapon: 'staff', primary: '#0f172a', secondary: '#22d3ee', skin: '#164e63', weaponColor: '#67e8f9', glowColor: '#06b6d4', hasWings: true },
+    vis: { body: 'demon', head: 'horns', weapon: 'staff', primary: '#0f172a', secondary: '#22d3ee', skin: '#164e63', weaponColor: '#67e8f9', glowColor: '#06b6d4', hasWings: true, form: 'flying', mountColor: '#0f172a', mountAccent: '#22d3ee' },
   },
   {
     id: 'puck',
@@ -2541,7 +2554,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Phase Shift Strike', '+28% Attack Speed · +22% DMG', { bonusAttackSpeedPct: 0.28, bonusDamagePct: 0.22 }),
       t('Faerie Rift', '+24% Armor Pierce · +16% Crit', { bonusArmorPierce: 0.24, bonusCritChance: 0.16, bonusCritMultiplier: 2.1 }),
     ],
-    vis: { body: 'spirit', head: 'antlers', weapon: 'orb', primary: '#1e40af', secondary: '#f472b6', skin: '#38bdf8', weaponColor: '#e9d5ff', glowColor: '#c084fc', hasWings: true },
+    vis: { body: 'spirit', head: 'antlers', weapon: 'orb', primary: '#1e40af', secondary: '#f472b6', skin: '#38bdf8', weaponColor: '#e9d5ff', glowColor: '#c084fc', hasWings: true, form: 'flying', mountColor: '#3b0764', mountAccent: '#f472b6' },
   },
   {
     id: 'pugna',
@@ -2841,7 +2854,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('March of Machines', '+0.55 AoE · +24% SPD', { bonusSplashRadius: 0.55, bonusAttackSpeedPct: 0.24 }),
       t('Rearm Core', '+0.55 Rng · -30% Ult CD', { bonusRange: 0.55, ultCooldownMult: 0.7 }),
     ],
-    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#475569', secondary: '#eab308', skin: '#cbd5e1', weaponColor: '#fde047', glowColor: '#38bdf8' },
+    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#475569', secondary: '#eab308', skin: '#cbd5e1', weaponColor: '#fde047', glowColor: '#38bdf8', form: 'mech_walker', mountColor: '#475569', mountAccent: '#38bdf8' },
   },
   {
     id: 'warlock',
@@ -2903,7 +2916,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t("Winter's Curse", '+0.6s Stun · +22% Slow', { bonusStunDuration: 0.6, bonusSlowPct: 0.22 }),
       t('Eldwurm Chill', '+26% SPD · -25% Ult CD', { bonusAttackSpeedPct: 0.26, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'spirit', head: 'crest', weapon: 'orb', primary: '#0369a1', secondary: '#bae6fd', skin: '#38bdf8', weaponColor: '#e0f2fe', glowColor: '#7dd3fc', hasWings: true },
+    vis: { body: 'spirit', head: 'crest', weapon: 'orb', primary: '#0369a1', secondary: '#bae6fd', skin: '#38bdf8', weaponColor: '#e0f2fe', glowColor: '#7dd3fc', hasWings: true, form: 'flying', mountColor: '#0369a1', mountAccent: '#bae6fd' },
   },
   {
     id: 'witch_doctor',
@@ -2967,7 +2980,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Aphotic Burst', '+0.55 AoE · +22% Pierce', { bonusSplashRadius: 0.55, bonusArmorPierce: 0.22 }),
       t('Avernus Seal', '+0.4s Stun · -25% Ult CD', { bonusStunDuration: 0.4, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'knight', head: 'hood', weapon: 'greatsword', primary: '#0f172a', secondary: '#2dd4bf', skin: '#334155', cloak: '#134e4a', weaponColor: '#5eead4', glowColor: '#14b8a6' },
+    vis: { body: 'knight', head: 'hood', weapon: 'greatsword', primary: '#0f172a', secondary: '#2dd4bf', skin: '#334155', cloak: '#134e4a', weaponColor: '#5eead4', glowColor: '#14b8a6', form: 'mounted', mountColor: '#0f172a', mountAccent: '#2dd4bf' },
   },
   {
     id: 'bane',
@@ -3027,7 +3040,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Flamebreak', '+0.45s Stun · +0.5 Rng', { bonusStunDuration: 0.45, bonusRange: 0.5 }),
       t('Napalm Burn', '+26% Pierce · -25% Ult CD', { bonusArmorPierce: 0.26, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'ranger', head: 'goggles', weapon: 'orb', primary: '#7c2d12', secondary: '#fb923c', skin: '#ea580c', weaponColor: '#fde047', glowColor: '#f97316', hasWings: true },
+    vis: { body: 'ranger', head: 'goggles', weapon: 'orb', primary: '#7c2d12', secondary: '#fb923c', skin: '#ea580c', weaponColor: '#fde047', glowColor: '#f97316', hasWings: true, form: 'mounted', mountColor: '#450a0a', mountAccent: '#f97316' },
   },
   {
     id: 'beastmaster',
@@ -3117,7 +3130,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Power Cogs', '+26% DMG · +22% Pierce', { bonusDamagePct: 0.26, bonusArmorPierce: 0.22 }),
       t('Overclocked', '+16% Crit · -26% Ult CD', { bonusCritChance: 0.16, bonusCritMultiplier: 2.1, ultCooldownMult: 0.74 }),
     ],
-    vis: { body: 'mech', head: 'helm', weapon: 'hook', primary: '#92400e', secondary: '#ef4444', skin: '#94a3b8', weaponColor: '#fbbf24', glowColor: '#f59e0b' },
+    vis: { body: 'mech', head: 'helm', weapon: 'hook', primary: '#92400e', secondary: '#ef4444', skin: '#94a3b8', weaponColor: '#fbbf24', glowColor: '#f59e0b', form: 'mech_walker', mountColor: '#92400e', mountAccent: '#f59e0b' },
   },
   {
     id: 'dazzle',
@@ -3268,7 +3281,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Shockwave', '+0.5 Rng · +22% Slow', { bonusRange: 0.5, bonusSlowPct: 0.22 }),
       t('Skewer Rush', '+26% SPD · +22% Pierce', { bonusAttackSpeedPct: 0.26, bonusArmorPierce: 0.22 }),
     ],
-    vis: { body: 'beast', head: 'horns', weapon: 'spear', primary: '#0f172a', secondary: '#38bdf8', skin: '#1e3a8a', weaponColor: '#7dd3fc', glowColor: '#38bdf8' },
+    vis: { body: 'beast', head: 'horns', weapon: 'spear', primary: '#0f172a', secondary: '#38bdf8', skin: '#1e3a8a', weaponColor: '#7dd3fc', glowColor: '#38bdf8', form: 'quadruped', mountColor: '#1e293b', mountAccent: '#38bdf8' },
   },
   {
     id: 'marci',
@@ -3359,7 +3372,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Mind Flare', '+28% Armor Pierce · +24% DMG', { bonusArmorPierce: 0.28, bonusDamagePct: 0.24 }),
       t('Spiked Carapace', '+24% SPD · -25% Ult CD', { bonusAttackSpeedPct: 0.24, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'horns', weapon: 'claws', primary: '#4c1d95', secondary: '#c084fc', skin: '#6d28d9', weaponColor: '#e9d5ff', glowColor: '#a855f7' },
+    vis: { body: 'beast', head: 'horns', weapon: 'claws', primary: '#4c1d95', secondary: '#c084fc', skin: '#6d28d9', weaponColor: '#e9d5ff', glowColor: '#a855f7', form: 'arachnid', mountColor: '#312e81', mountAccent: '#c084fc' },
   },
   {
     id: 'pangolier',
@@ -3420,7 +3433,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Supernova Core', '+0.6s Stun · -25% Ult CD', { bonusStunDuration: 0.6, ultCooldownMult: 0.75 }),
       t('Icarus Dive', '+24% SPD · +22% Slow', { bonusAttackSpeedPct: 0.24, bonusSlowPct: 0.22 }),
     ],
-    vis: { body: 'spirit', head: 'halo', weapon: 'orb', primary: '#c2410c', secondary: '#fde047', skin: '#f97316', weaponColor: '#fef08a', glowColor: '#fb923c', hasWings: true },
+    vis: { body: 'spirit', head: 'halo', weapon: 'orb', primary: '#c2410c', secondary: '#fde047', skin: '#f97316', weaponColor: '#fef08a', glowColor: '#fb923c', hasWings: true, form: 'flying', mountColor: '#c2410c', mountAccent: '#fde047' },
   },
   {
     id: 'sand_king',
@@ -3450,7 +3463,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Sand Storm', '+24% Slow · True Sight', { bonusSlowPct: 0.24, grantTrueSight: true }),
       t('Stinger Crit', '+18% Crit · -25% Ult CD', { bonusCritChance: 0.18, bonusCritMultiplier: 2.2, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'crest', weapon: 'claws', primary: '#92400e', secondary: '#fbbf24', skin: '#d97706', weaponColor: '#fde047', glowColor: '#f59e0b' },
+    vis: { body: 'beast', head: 'crest', weapon: 'claws', primary: '#92400e', secondary: '#fbbf24', skin: '#d97706', weaponColor: '#fde047', glowColor: '#f59e0b', form: 'arachnid', mountColor: '#92400e', mountAccent: '#fbbf24' },
   },
   {
     id: 'snapfire',
@@ -3480,7 +3493,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Firesnap Cookie', '+0.5s Stun · +0.5 Rng', { bonusStunDuration: 0.5, bonusRange: 0.5 }),
       t('Gobble Shot', '+18% Crit · -25% Ult CD', { bonusCritChance: 0.18, bonusCritMultiplier: 2.2, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#991b1b', secondary: '#fbbf24', skin: '#fed7aa', weaponColor: '#fb923c', glowColor: '#ef4444' },
+    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#991b1b', secondary: '#fbbf24', skin: '#fed7aa', weaponColor: '#fb923c', glowColor: '#ef4444', form: 'mounted', mountColor: '#ea580c', mountAccent: '#fde047' },
   },
   {
     id: 'techies',
@@ -3511,7 +3524,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Reactive Tazer', '+0.5s Stun · +26% Pierce', { bonusStunDuration: 0.5, bonusArmorPierce: 0.26 }),
       t('Spoon Stash', '+24% Attack Speed · -26% Ult CD', { bonusAttackSpeedPct: 0.24, ultCooldownMult: 0.74 }),
     ],
-    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#854d0e', secondary: '#ef4444', skin: '#fde047', weaponColor: '#cbd5e1', glowColor: '#f97316' },
+    vis: { body: 'mech', head: 'goggles', weapon: 'rifle', primary: '#854d0e', secondary: '#ef4444', skin: '#fde047', weaponColor: '#cbd5e1', glowColor: '#f97316', form: 'mech_walker', mountColor: '#78350f', mountAccent: '#ef4444' },
   },
   {
     id: 'venomancer',
@@ -3540,7 +3553,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Venomous Gale', '+0.55 Splash AoE · +24% Pierce', { bonusSplashRadius: 0.55, bonusArmorPierce: 0.24 }),
       t('Septic Shock', 'True Sight · -25% Ult CD', { grantTrueSight: true, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'beast', head: 'crest', weapon: 'orb', primary: '#3f6212', secondary: '#bef264', skin: '#65a30d', weaponColor: '#d9f99d', glowColor: '#84cc16' },
+    vis: { body: 'beast', head: 'crest', weapon: 'orb', primary: '#3f6212', secondary: '#bef264', skin: '#65a30d', weaponColor: '#d9f99d', glowColor: '#84cc16', form: 'serpent', mountColor: '#15803d', mountAccent: '#bef264' },
   },
   {
     id: 'visage',
@@ -3570,7 +3583,7 @@ const EXTRA_HERO_ENTRIES: ExtraHeroEntry[] = [
       t('Stone Form', '+0.55s Stun · +0.5 AoE', { bonusStunDuration: 0.55, bonusSplashRadius: 0.5 }),
       t('Gravekeeper Wings', '+0.55 Rng · -25% Ult CD', { bonusRange: 0.55, ultCooldownMult: 0.75 }),
     ],
-    vis: { body: 'spirit', head: 'horns', weapon: 'orb', primary: '#134e4a', secondary: '#5eead4', skin: '#0f766e', weaponColor: '#99f6e4', glowColor: '#2dd4bf', hasWings: true },
+    vis: { body: 'spirit', head: 'horns', weapon: 'orb', primary: '#134e4a', secondary: '#5eead4', skin: '#0f766e', weaponColor: '#99f6e4', glowColor: '#2dd4bf', hasWings: true, form: 'flying', mountColor: '#134e4a', mountAccent: '#5eead4' },
   },
   {
     id: 'void_spirit',
@@ -3665,7 +3678,7 @@ export const EXTRA_HERO_LIST: HeroDef[] = EXTRA_HERO_ENTRIES.map((e) => ({
   shieldMultiplier: e.shieldMult,
   accentColor: e.accent,
   projectileColor: e.proj,
-  portraitSrc: '',
+  portraitSrc: `/assets/heroes/${e.id}.jpg`,
   abilityHint: e.hint,
 }));
 

@@ -528,6 +528,12 @@ test('roster features all 127 canonical Dota 2 heroes with 10 flagship hotkeys a
   }
 
   for (const hero of HERO_LIST) {
+    assert.ok(hero.portraitSrc.length > 0, `${hero.name} must define portraitSrc`);
+    const diskPath = hero.portraitSrc.startsWith('/assets/')
+      ? path.resolve(process.cwd(), 'public', hero.portraitSrc.slice(1))
+      : path.resolve(process.cwd(), hero.portraitSrc.slice(1));
+    assert.ok(fs.existsSync(diskPath), `Missing hero portrait asset for ${hero.name}: ${diskPath}`);
+    assert.ok(fs.statSync(diskPath).size > 1024, `Hero portrait asset too small for ${hero.name}: ${diskPath}`);
     assert.ok(
       ['strength', 'agility', 'intelligence', 'universal'].includes(hero.primaryAttribute),
       `${hero.name} must have valid primaryAttribute`,
@@ -2150,6 +2156,121 @@ test('Optimization invariants: spatial tower index, bounded stats cache, and mas
     assert.ok(res.damage > 0);
   }
 });
+
+test('all 127 Dota 2 hero body forms and dynamic strike/ult animations render upright across all forms', () => {
+  assert.equal(HERO_LIST.length, 127);
+
+  // Confirm authentic non-biped forms are assigned across Dota 2 mounts/quadrupeds/arachnids/serpents/flyers/mechs
+  assert.equal(EXTRA_HERO_VISUALS.alchemist.form, 'double_ogre');
+  assert.equal(EXTRA_HERO_VISUALS.chaos_knight.form, 'mounted');
+  assert.equal(EXTRA_HERO_VISUALS.centaur_warrunner.form, 'quadruped');
+  assert.equal(EXTRA_HERO_VISUALS.broodmother.form, 'arachnid');
+  assert.equal(EXTRA_HERO_VISUALS.medusa.form, 'serpent');
+  assert.equal(EXTRA_HERO_VISUALS.jakiro.form, 'flying');
+  assert.equal(EXTRA_HERO_VISUALS.timbersaw.form, 'mech_walker');
+
+  const scaleCalls: Array<[number, number]> = [];
+  let drawOps = 0;
+  const noop = () => {};
+  const fakeCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'round',
+    lineCap: 'round',
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: (sx: number, sy: number) => {
+      scaleCalls.push([sx, sy]);
+    },
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    fillRect: () => {
+      drawOps++;
+    },
+    fill: () => {
+      drawOps++;
+    },
+    stroke: () => {
+      drawOps++;
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  for (const hero of HERO_LIST) {
+    for (const seq of [0, 1]) {
+      scaleCalls.length = 0;
+      drawOps = 0;
+      paintDotaHero(fakeCtx, {
+        heroId: hero.id,
+        u: 26,
+        recoil: 0.72,
+        level: seq === 0 ? 1 : 3,
+        timeSec: 1.85,
+        glyphActive: true,
+        aimAngle: Math.PI,
+        ultActive: seq === 1,
+        isParagon: seq === 1,
+        attackSeq: seq,
+        ultCastTimer: seq === 1 ? 0.55 : 0,
+        activeTarget: true,
+      });
+      assert.ok(drawOps >= 6, `${hero.name} seq=${seq} issues rich draw geometry`);
+      assert.ok(
+        scaleCalls.some(([sx, sy]) => sx === -1 && sy === 1),
+        `${hero.name} seq=${seq} mirrors left horizontally`,
+      );
+      assert.equal(
+        scaleCalls.some(([, sy]) => sy < 0),
+        false,
+        `${hero.name} seq=${seq} must keep sy positive`,
+      );
+    }
+  }
+});
+
+test('GameEngine increments attackSeq on each strike and decays ultCastTimer on castTowerUltimate', () => {
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 2000;
+
+  assert.equal(engine.tryDeployHero('storm_knight', 2, 1), true);
+  const sven = engine.towers[0];
+  assert.equal(sven.attackSeq ?? 0, 0);
+  assert.equal(sven.ultCastTimer ?? 0, 0);
+
+  // Place stunned high-HP creep in Sven melee strike range (tile center 2.5, 1.5)
+  const creep = createCreepInstance(777, 'roshan', 5, 2.8, 1.5, 'normal');
+  creep.hp = 50000;
+  creep.maxHp = 50000;
+  creep.stunTimer = 5;
+  engine.creeps.push(creep);
+
+  // Step simulation so tower fires multiple attacks
+  assert.equal(engine.phase, 'playing');
+  for (let k = 0; k < 60; k++) {
+    engine.step(0.05);
+  }
+  assert.ok((sven.attackSeq ?? 0) >= 2, 'attackSeq increments across strikes for alternating forehand/backhand animations');
+
+  // Cast ultimate -> triggers ultCastTimer = 0.72 which decays smoothly
+  sven.ultCooldown = 0;
+  assert.equal(engine.castTowerUltimate(sven.id), true);
+  assert.ok((sven.ultCastTimer ?? 0) > 0.65, 'ultCastTimer activates on ultimate cast');
+
+  for (let k = 0; k < 8; k++) {
+    engine.step(0.05);
+  }
+  assert.ok((sven.ultCastTimer ?? 0) > 0 && (sven.ultCastTimer ?? 0) < 0.4, 'ultCastTimer decays smoothly over time');
+});
+
 
 
 
