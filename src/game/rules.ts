@@ -21,7 +21,9 @@ import type {
   DifficultyLevel,
   GameModeId,
   GridCoord,
+  HeroAttackType,
   HeroDef,
+  HeroId,
   HeroPrimaryAttribute,
   HeroSynergyDef,
   ItemId,
@@ -801,6 +803,15 @@ export function createWavePlan(
   }));
 }
 
+export interface WaveCompositionEntry {
+  type: CreepType;
+  count: number;
+  scaledHp: number;
+  armor: number;
+  speed: number;
+  bounty: number;
+}
+
 export interface NextWavePreview {
   wave: number;
   featuredType: CreepType;
@@ -809,6 +820,7 @@ export interface NextWavePreview {
   traitHint: string;
   counterTip: string;
   compositionText: string;
+  compositionEntries: WaveCompositionEntry[];
   totalCreeps: number;
 }
 
@@ -859,6 +871,7 @@ export function getNextWavePreview(
   totalWaves = TOTAL_WAVES,
   endlessMode = false,
   gameMode: GameModeId = 'standard',
+  difficulty: DifficultyLevel = 'normal',
 ): NextWavePreview | null {
   const nextWave = currentWave + 1;
   if (!endlessMode && nextWave > totalWaves) {
@@ -866,20 +879,40 @@ export function getNextWavePreview(
   }
 
   const plan = createWavePlan(nextWave, gameMode);
-  const counts = new Map<CreepType, number>();
+  const diff = DIFFICULTY_BY_ID[difficulty];
+  const counts = new Map<CreepType, { count: number; maxHpScale: number }>();
   let totalCreeps = 0;
   for (const entry of plan) {
     if (entry.count <= 0) continue;
-    counts.set(entry.type, (counts.get(entry.type) ?? 0) + entry.count);
+    const prev = counts.get(entry.type);
+    counts.set(entry.type, {
+      count: (prev?.count ?? 0) + entry.count,
+      maxHpScale: Math.max(prev?.maxHpScale ?? 0, entry.hpScale),
+    });
     totalCreeps += entry.count;
   }
 
   const featuredType =
-    CREEP_THREAT_PRIORITY.find((type) => (counts.get(type) ?? 0) > 0) ?? 'melee';
+    CREEP_THREAT_PRIORITY.find((type) => (counts.get(type)?.count ?? 0) > 0) ?? 'melee';
   const meta = CREEP_SHORT_LABEL[featuredType];
-  const compositionText = Array.from(counts.entries())
-    .map(([type, count]) => `${count}x ${CREEP_BASE_STATS[type].name}`)
+  const entriesList = Array.from(counts.entries());
+  const compositionText = entriesList
+    .map(([type, info]) => `${info.count}x ${CREEP_BASE_STATS[type].name}`)
     .join(' · ');
+
+  const compositionEntries: WaveCompositionEntry[] = entriesList
+    .sort((a, b) => CREEP_THREAT_PRIORITY.indexOf(a[0]) - CREEP_THREAT_PRIORITY.indexOf(b[0]))
+    .map(([type, info]) => {
+      const base = CREEP_BASE_STATS[type];
+      return {
+        type,
+        count: info.count,
+        scaledHp: Math.max(1, Math.round(base.hp * info.maxHpScale * diff.creepHpMultiplier)),
+        armor: base.armor,
+        speed: base.speed,
+        bounty: scaleCreepBounty(base.bounty, difficulty),
+      };
+    });
 
   return {
     wave: nextWave,
@@ -889,6 +922,7 @@ export function getNextWavePreview(
     traitHint: meta.traitHint,
     counterTip: meta.counterTip,
     compositionText,
+    compositionEntries,
     totalCreeps,
   };
 }
@@ -1241,3 +1275,190 @@ export function computeMutatorShardBonus(mutators: ChallengeMutatorId[]): number
   return total;
 }
 
+export function normalizeAngle(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function turnAngleTowards(current: number, target: number, maxDelta: number): number {
+  if (maxDelta <= 0) return normalizeAngle(current);
+  const diff = normalizeAngle(target - current);
+  if (Math.abs(diff) <= maxDelta) return normalizeAngle(target);
+  return normalizeAngle(current + Math.sign(diff) * maxDelta);
+}
+
+const FAST_TURN_HEROES = new Set<string>([
+  'sniper',
+  'phantom_assassin',
+  'anti_mage',
+  'juggernaut',
+  'shadow_fiend',
+  'bristleback',
+  'io',
+  'riki',
+  'slark',
+  'puck',
+  'weaver',
+  'kez',
+]);
+
+const HEAVY_TURN_HEROES = new Set<string>([
+  'storm_knight',
+  'earthwarden',
+  'pudge',
+  'tidehunter',
+  'tiny',
+  'axe',
+  'centaur_warrunner',
+  'magnus',
+  'primal_beast',
+  'doom',
+  'underlord',
+  'treant_protector',
+]);
+
+export function computeHeroTurnRate(heroId: HeroId, attackType: HeroAttackType): number {
+  if (FAST_TURN_HEROES.has(heroId)) return 12.5;
+  if (HEAVY_TURN_HEROES.has(heroId)) return 7.4;
+  return attackType === 'melee' ? 9.6 : 10.6;
+}
+
+const HEAVY_FORESWING_HEROES = new Set<string>([
+  'storm_knight',
+  'earthwarden',
+  'tidehunter',
+  'tiny',
+  'pudge',
+  'axe',
+  'wraith_king',
+  'centaur_warrunner',
+  'magnus',
+  'primal_beast',
+  'doom',
+  'treant_protector',
+  'elder_titan',
+]);
+
+const QUICK_FORESWING_HEROES = new Set<string>([
+  'sniper',
+  'zeus',
+  'gyrocopter',
+  'tinker',
+  'juggernaut',
+  'phantom_assassin',
+  'anti_mage',
+  'kez',
+  'riki',
+  'slark',
+  'weaver',
+]);
+
+export function computeHeroForeswingFraction(heroId: HeroId, attackType: HeroAttackType): number {
+  if (HEAVY_FORESWING_HEROES.has(heroId)) return 0.42;
+  if (QUICK_FORESWING_HEROES.has(heroId)) return 0.28;
+  if (heroId === 'frost_ranger' || heroId === 'windranger' || heroId === 'clinkz' || heroId === 'medusa') {
+    return 0.36;
+  }
+  return attackType === 'melee' ? 0.35 : 0.32;
+}
+
+export interface TowerLocomotionResult {
+  moveOffsetX: number;
+  moveOffsetY: number;
+  walkPhase: number;
+  idleTimer: number;
+  rareIdleTimer: number;
+  rareIdleCooldown: number;
+  patrolHeading: number | null;
+}
+
+export function stepTowerLocomotion(params: {
+  towerId: number;
+  heroId: HeroId;
+  attackType: HeroAttackType;
+  dt: number;
+  timeSec: number;
+  angle: number;
+  hasTarget: boolean;
+  disabled: boolean;
+  moveOffsetX: number;
+  moveOffsetY: number;
+  walkPhase: number;
+  idleTimer: number;
+  rareIdleTimer: number;
+  rareIdleCooldown: number;
+}): TowerLocomotionResult {
+  const {
+    towerId,
+    attackType,
+    dt,
+    timeSec,
+    angle,
+    hasTarget,
+    disabled,
+    moveOffsetX,
+    moveOffsetY,
+    walkPhase,
+    idleTimer,
+    rareIdleTimer,
+    rareIdleCooldown,
+  } = params;
+
+  let desiredX = 0;
+  let desiredY = 0;
+  let nextIdleTimer = idleTimer;
+  let nextRareIdleTimer = Math.max(0, rareIdleTimer - dt);
+  let nextRareIdleCooldown = Math.max(0, rareIdleCooldown - dt);
+  let patrolHeading: number | null = null;
+
+  if (disabled) {
+    nextIdleTimer = 0;
+    nextRareIdleTimer = 0;
+  } else if (hasTarget) {
+    nextIdleTimer = 0;
+    nextRareIdleTimer = 0;
+    const stepForward = attackType === 'melee' ? 0.068 : 0.032;
+    const weave = Math.sin(timeSec * 2.4 + towerId * 1.1) * 0.015;
+    const perpX = -Math.sin(angle);
+    const perpY = Math.cos(angle);
+    desiredX = Math.cos(angle) * stepForward + perpX * weave;
+    desiredY = Math.sin(angle) * stepForward + perpY * weave;
+  } else {
+    nextIdleTimer += dt;
+    if (nextIdleTimer >= 3.4 && nextRareIdleCooldown <= 0 && nextRareIdleTimer <= 0) {
+      nextRareIdleTimer = 2.2;
+      nextRareIdleCooldown = 7.2 + ((towerId * 1.37) % 4.5);
+    }
+
+    // Subtle figure-8 sentry patrol on the stone pad when idle so heroes stay alive & alert
+    const patrolPhase = timeSec * 0.9 + towerId * 1.618;
+    const radiusX = nextRareIdleTimer > 0 ? 0.012 : 0.042;
+    const radiusY = nextRareIdleTimer > 0 ? 0.008 : 0.028;
+    desiredX = Math.cos(patrolPhase) * radiusX;
+    desiredY = Math.sin(patrolPhase * 2) * radiusY * 0.72;
+    const vx = -Math.sin(patrolPhase) * radiusX;
+    const vy = Math.cos(patrolPhase * 2) * radiusY * 1.44;
+    if (Math.hypot(vx, vy) > 0.008 && nextRareIdleTimer <= 0) {
+      patrolHeading = Math.atan2(vy, vx);
+    }
+  }
+
+  const blend = Math.min(1, dt * (hasTarget ? 5.5 : 2.8));
+  const nextX = moveOffsetX + (desiredX - moveOffsetX) * blend;
+  const nextY = moveOffsetY + (desiredY - moveOffsetY) * blend;
+  const distMoved = Math.hypot(nextX - moveOffsetX, nextY - moveOffsetY);
+  const nextWalkPhase =
+    distMoved > 0.0002 ? (walkPhase + distMoved * 26) % (Math.PI * 2) : walkPhase;
+
+  return {
+    moveOffsetX: nextX,
+    moveOffsetY: nextY,
+    walkPhase: nextWalkPhase,
+    idleTimer: nextIdleTimer,
+    rareIdleTimer: nextRareIdleTimer,
+    rareIdleCooldown: nextRareIdleCooldown,
+    patrolHeading,
+  };
+}

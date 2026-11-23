@@ -19,11 +19,19 @@ export interface HeroSpriteDrawOptions {
   attackSeq?: number; // increments each strike to alternate forehand/backhand
   ultCastTimer?: number; // 0..0.72s post-cast signature pose burst
   activeTarget?: boolean; // true when locked onto an enemy creep
+  windup?: number; // 0..1 attack foreswing coil before strike
+  walkPhase?: number; // gait phase driven by locomotion distance
+  rareIdle?: number; // 0..1 rare idle flourish envelope
+  moveSpeed?: number; // 0..1 normalized locomotion intensity
 }
 
 interface PaintContext {
   u: number;
   recoil: number;
+  windup: number;
+  walkPhase: number;
+  rareIdle: number;
+  moveSpeed: number;
   level: 1 | 2 | 3;
   timeSec: number;
   localAim: number; // normalized weapon aim angle in [-PI/2, PI/2] inside facing-right space
@@ -55,6 +63,10 @@ export function paintDotaHero(
     attackSeq = 0,
     ultCastTimer = 0,
     activeTarget = false,
+    windup = 0,
+    walkPhase = 0,
+    rareIdle = 0,
+    moveSpeed = 0,
   } = opts;
 
   const levelScale = isParagon
@@ -70,8 +82,14 @@ export function paintDotaHero(
     ? Math.atan2(Math.sin(normAim), -Math.cos(normAim))
     : normAim;
   const localAim = Math.max(-1.05, Math.min(1.05, rawLocalAim));
-  const bob = Math.sin(timeSec * 3.8) * u * 0.028;
   const clampedRecoil = Math.max(0, Math.min(1, recoil));
+  const clampedWindup = Math.max(0, Math.min(1, windup));
+  const clampedRareIdle = Math.max(0, Math.min(1, rareIdle));
+  const clampedMoveSpeed = Math.max(0, Math.min(1, moveSpeed));
+  const gaitBob = Math.abs(Math.sin(walkPhase)) * u * 0.042 * clampedMoveSpeed;
+  const breatheFreq = activeTarget ? 5.2 : 3.4;
+  const breatheAmp = activeTarget ? 0.032 : 0.024;
+  const bob = Math.sin(timeSec * breatheFreq) * u * breatheAmp - gaitBob + clampedWindup * u * 0.028;
   const atkPhase = Math.sin(clampedRecoil * Math.PI * 0.9);
   const ultCast = Math.max(0, Math.min(1, ultCastTimer / 0.72));
   const swingDir: 1 | -1 = attackSeq % 2 === 0 ? 1 : -1;
@@ -180,10 +198,10 @@ export function paintDotaHero(
     ctx.stroke();
   }
 
-  // Ground contact shadow under hero
+  // Ground contact shadow under hero (subtly compresses when airborne/striding)
   ctx.fillStyle = 'rgba(5, 8, 15, 0.58)';
   ctx.beginPath();
-  ctx.ellipse(0, u * 0.76, u * 0.64, u * 0.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, u * 0.76, u * (0.64 - gaitBob * 0.04), u * 0.2, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Keep hero upright and mirror horizontally when aiming left
@@ -194,6 +212,10 @@ export function paintDotaHero(
   const p: PaintContext = {
     u,
     recoil: clampedRecoil,
+    windup: clampedWindup,
+    walkPhase,
+    rareIdle: clampedRareIdle,
+    moveSpeed: clampedMoveSpeed,
     level,
     timeSec,
     localAim,
@@ -282,7 +304,45 @@ interface StanceLegOpts {
 }
 
 /**
- * Articulated Dota 2 stance legs with dynamic combat stride, knee armor, & boot grounding.
+ * Articulated arm + gauntlet/bracer helper (strictly fakeCtx-safe).
+ */
+function drawArticulatedArm(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  thickness: number,
+  sleeveColor: string,
+  handColor: string,
+  ink: number,
+) {
+  ctx.strokeStyle = '#090d14';
+  ctx.lineWidth = thickness + ink * 0.95;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  ctx.strokeStyle = sleeveColor;
+  ctx.lineWidth = thickness;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  ctx.fillStyle = handColor;
+  ctx.strokeStyle = '#090d14';
+  ctx.lineWidth = ink * 0.65;
+  ctx.beginPath();
+  ctx.arc(x2, y2, Math.max(1.5, thickness * 0.62), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
+/**
+ * Articulated Dota 2 stance legs with distance-synced walk stride, aggressive combat crouch,
+ * foreswing windup coil, knee armor, & boot grounding.
  */
 function drawHeroStanceLegs(
   ctx: CanvasRenderingContext2D,
@@ -292,34 +352,43 @@ function drawHeroStanceLegs(
   kneeAccent?: string,
   opts?: StanceLegOpts,
 ) {
-  const { u, ink, atkPhase, timeSec, bob } = p;
+  const { u, ink, atkPhase, windup, walkPhase, moveSpeed, activeTarget, timeSec, bob } = p;
   const stance = opts?.stance ?? 'standard';
   const bootColor = opts?.bootColor ?? '#0f172a';
-  const baseSpread = stance === 'crouch' ? 0.29 : stance === 'wide' ? 0.25 : 0.19;
-  const lungeStep = atkPhase * u * (stance === 'crouch' ? 0.12 : 0.08);
-  const idleSway = Math.sin(timeSec * 3.8) * u * 0.025;
-  const hipY = u * (stance === 'crouch' ? 0.42 : 0.36) + bob * 0.5;
-  const footY = stance === 'hover' ? u * 0.64 + bob * 0.8 : u * 0.74;
+  const combatSpread = activeTarget && stance !== 'hover' ? 0.045 : 0;
+  const baseSpread = (stance === 'crouch' ? 0.29 : stance === 'wide' ? 0.25 : 0.19) + combatSpread;
+  const strideSin = Math.sin(walkPhase) * moveSpeed;
+  const strideStep = stance === 'hover' ? strideSin * u * 0.04 : strideSin * u * 0.13;
+  const leftLift = stance === 'hover' ? 0 : Math.max(0, Math.cos(walkPhase)) * moveSpeed * u * 0.075;
+  const rightLift = stance === 'hover' ? 0 : Math.max(0, -Math.cos(walkPhase)) * moveSpeed * u * 0.075;
+  const windupCoil = windup * u * 0.065;
+  const lungeStep = atkPhase * u * (stance === 'crouch' ? 0.13 : 0.09) - windupCoil;
+  const idleSway = Math.sin(timeSec * 3.4) * u * 0.02 * (1 - moveSpeed * 0.6);
+  const combatDrop = activeTarget && stance !== 'hover' ? u * 0.03 : 0;
+  const hipY = u * (stance === 'crouch' ? 0.42 : 0.36) + bob * 0.5 + combatDrop;
+  const baseFootY = stance === 'hover' ? u * 0.64 + bob * 0.8 : u * 0.74;
 
   const legs = [
     {
       hipX: -u * (baseSpread * 0.68),
-      footX: -u * (baseSpread + 0.06) - lungeStep * 0.45 - idleSway * 0.4,
-      kneeBend: -u * 0.04,
-      ang: -0.22 - atkPhase * 0.14,
+      footX: -u * (baseSpread + 0.05) - lungeStep * 0.45 - strideStep - idleSway * 0.4,
+      footY: baseFootY - leftLift,
+      kneeBend: -u * 0.04 - strideStep * 0.3,
+      ang: -0.22 - atkPhase * 0.14 - strideSin * 0.22 + windup * 0.12,
     },
     {
       hipX: u * (baseSpread * 0.68),
-      footX: u * (baseSpread + 0.04) + lungeStep + idleSway * 0.4,
-      kneeBend: u * 0.08,
-      ang: 0.16 + atkPhase * 0.22,
+      footX: u * (baseSpread + 0.04) + lungeStep + strideStep + idleSway * 0.4,
+      footY: baseFootY - rightLift,
+      kneeBend: u * 0.08 + strideStep * 0.3,
+      ang: 0.16 + atkPhase * 0.22 + strideSin * 0.22 - windup * 0.14,
     },
   ];
 
   ctx.lineWidth = ink * 0.85;
   for (const leg of legs) {
     const kneeX = (leg.hipX + leg.footX) * 0.5 + leg.kneeBend;
-    const kneeY = (hipY + footY) * 0.5;
+    const kneeY = (hipY + leg.footY) * 0.5;
 
     // Upper thigh & greave
     ctx.strokeStyle = trim ?? '#090d14';
@@ -328,7 +397,7 @@ function drawHeroStanceLegs(
     ctx.translate(leg.hipX, hipY);
     ctx.rotate(leg.ang * 0.5);
     ctx.beginPath();
-    ctx.roundRect(-u * 0.105, -u * 0.03, u * 0.21, (footY - hipY) * 0.56, u * 0.06);
+    ctx.roundRect(-u * 0.105, -u * 0.03, u * 0.21, Math.max(u * 0.12, (leg.footY - hipY) * 0.56), u * 0.06);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -338,7 +407,7 @@ function drawHeroStanceLegs(
     ctx.translate(kneeX, kneeY);
     ctx.rotate(leg.ang * 0.25);
     ctx.beginPath();
-    ctx.roundRect(-u * 0.095, -u * 0.02, u * 0.19, (footY - kneeY) + u * 0.04, u * 0.05);
+    ctx.roundRect(-u * 0.095, -u * 0.02, u * 0.19, Math.max(u * 0.12, leg.footY - kneeY + u * 0.04), u * 0.05);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -357,7 +426,7 @@ function drawHeroStanceLegs(
     ctx.fillStyle = bootColor;
     ctx.strokeStyle = trim ?? '#090d14';
     ctx.beginPath();
-    ctx.ellipse(leg.footX + u * 0.04, footY, u * 0.135, u * 0.068, 0.08, 0, Math.PI * 2);
+    ctx.ellipse(leg.footX + u * 0.04, leg.footY, u * 0.135, u * 0.068, 0.08 + leg.ang * 0.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -365,28 +434,29 @@ function drawHeroStanceLegs(
 
 /**
  * 1. SVEN (Rogue Knight)
- * Full-body Dota 2 silhouette: Cobalt-blue under-armor & neck collar, tattered dark-red/slate war-cape,
- * carved ivory-bone Vigil pauldrons + full-face Vigil helm with horizontal horns & cyan eyes,
- * wide warrior stride leaning into alternating 2-handed Outcast Blade cleaves, and crimson God's Strength flare.
+ * Full-body Dota 2 silhouette: Cobalt-blue under-armor & neck collar, tattered slate/crimson war-cape,
+ * carved ivory-bone Vigil pauldrons + full-face Vigil helm with horizontal segmented horns & cyan visor glow,
+ * wide warrior stride coiling backward on foreswing windup, leaning into two-handed Outcast Blade cleaves,
+ * upright sword salute on rareIdle, and crimson God's Strength surge!
  */
 function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, isParagon, atkPhase, swingDir, ultCast } = p;
-  const flutter = Math.sin(timeSec * 4.8 + atkPhase * 2) * u * (0.06 + atkPhase * 0.05);
+  const { u, recoil, windup, rareIdle, activeTarget, level, timeSec, localAim, ink, bob, ultActive, isParagon, atkPhase, swingDir, ultCast } = p;
+  const flutter = Math.sin(timeSec * 4.8 + atkPhase * 2) * u * (0.06 + atkPhase * 0.05 + windup * 0.03);
   const god = ultActive;
   const underArmor = god ? '#7f1d1d' : '#1d4ed8';
   const slatePlate = god ? '#991b1b' : '#1e3a8a';
   const bone = god ? '#fecaca' : level >= 3 ? '#f5eedc' : '#e5dcc5';
   const runeGlow = god ? '#ef4444' : isParagon ? '#f0abfc' : '#38bdf8';
-  const bodyTilt = atkPhase * 0.16 * swingDir - ultCast * 0.12;
-  const lungeX = atkPhase * u * 0.1;
+  const bodyTilt = atkPhase * 0.18 * swingDir - windup * 0.16 * swingDir - ultCast * 0.12;
+  const lungeX = atkPhase * u * 0.11 - windup * u * 0.07;
 
-  // Tattered Rogue Knight war-cape whipping violently with strikes
+  // Tattered Rogue Knight war-cape whipping violently with strikes & windup
   ctx.fillStyle = god ? '#991b1b' : '#334155';
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink;
   ctx.beginPath();
   ctx.moveTo(-u * 0.26, -u * 0.18 + bob);
-  ctx.quadraticCurveTo(-u * (0.94 + atkPhase * 0.16), u * 0.16 + flutter, -u * 0.84, u * 0.72 + flutter * 0.5);
+  ctx.quadraticCurveTo(-u * (0.94 + atkPhase * 0.16 + windup * 0.08), u * 0.16 + flutter, -u * 0.84, u * 0.72 + flutter * 0.5);
   ctx.lineTo(-u * 0.56, u * 0.58 + flutter * 0.3);
   ctx.lineTo(-u * 0.38, u * 0.73);
   ctx.lineTo(-u * 0.14, u * 0.64);
@@ -394,10 +464,10 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  // Wide warrior stride greaves
-  drawHeroStanceLegs(ctx, p, '#1e293b', level >= 2 ? '#fbbf24' : '#090d14', slatePlate, { stance: 'wide' });
+  // Wide warrior stride greaves + Vigil knee armor
+  drawHeroStanceLegs(ctx, p, '#1e293b', level >= 2 ? '#fbbf24' : '#090d14', bone, { stance: 'wide' });
 
-  // Upper body leans dynamically into swings
+  // Upper body leans dynamically into swings & coils back on windup
   ctx.save();
   ctx.translate(lungeX, 0);
   ctx.rotate(bodyTilt);
@@ -405,7 +475,7 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.scale(1.06, 1.06);
   }
 
-  // Broad towering chestplate & blue collar
+  // Broad towering chestplate & blue collar + studded belt
   ctx.fillStyle = slatePlate;
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink;
@@ -418,6 +488,18 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
+  // Heavy iron belt + golden Rogue Knight buckle
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.roundRect(-u * 0.33, u * 0.28 + bob, u * 0.66, u * 0.13, u * 0.03);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = bone;
+  ctx.beginPath();
+  ctx.roundRect(-u * 0.1, u * 0.27 + bob, u * 0.2, u * 0.15, u * 0.03);
+  ctx.fill();
+  ctx.stroke();
+
   // High blue Rogue Knight neck collar
   ctx.fillStyle = underArmor;
   ctx.strokeStyle = '#090d14';
@@ -426,6 +508,11 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.roundRect(-u * 0.24, -u * 0.28 + bob, u * 0.48, u * 0.16, u * 0.05);
   ctx.fill();
   ctx.stroke();
+
+  // Left bracing arm reaching across to grip Outcast Blade hilt (or resting on belt during rareIdle)
+  const leftHandX = rareIdle > 0.05 ? -u * 0.38 : u * 0.24 - windup * u * 0.1;
+  const leftHandY = rareIdle > 0.05 ? u * 0.22 + bob : u * 0.15 + bob - windup * u * 0.12;
+  drawArticulatedArm(ctx, -u * 0.34, -u * 0.04 + bob, leftHandX, leftHandY, u * 0.13, underArmor, bone, ink);
 
   // Heavy ivory-bone Vigil shoulder pauldrons with carved rune lines
   for (const side of [-1, 1]) {
@@ -502,25 +589,34 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.stroke();
   ctx.restore();
 
-  // Colossal Outcast Blade: alternating forehand/backhand cleave + God's Strength roar lift
+  // Right arm & Colossal Outcast Blade: windup shoulder hoist -> alternating cleave -> rareIdle salute
+  const handPivotX = u * 0.32 - windup * u * 0.08;
+  const handPivotY = u * 0.14 + bob - windup * u * 0.16;
+  drawArticulatedArm(ctx, u * 0.34, -u * 0.04 + bob, handPivotX, handPivotY, u * 0.14, underArmor, bone, ink);
+
+  const idleRestAngle = activeTarget ? -0.25 : -0.52 + Math.sin(timeSec * 3.2) * 0.05;
   const cleaveSweep =
     ultCast > 0
-      ? -1.35 + Math.sin(ultCast * Math.PI) * -0.35
+      ? -1.45 + Math.sin(ultCast * Math.PI) * -0.35
       : recoil > 0.02
-        ? swingDir * (-1.2 + (1 - recoil) * 2.3)
-        : -0.46 + Math.sin(timeSec * 3.8) * 0.06;
+        ? swingDir * (-1.28 + (1 - recoil) * 2.4)
+        : windup > 0.02
+          ? swingDir * (-0.42 - windup * 1.15)
+          : rareIdle > 0.02
+            ? -1.42 - Math.sin(rareIdle * Math.PI) * 0.18
+            : idleRestAngle;
 
   // Crescent slash motion ribbon during active swing
   if (recoil > 0.14 && ultCast <= 0) {
     ctx.strokeStyle = god ? 'rgba(248, 113, 113, 0.78)' : 'rgba(56, 189, 248, 0.72)';
     ctx.lineWidth = Math.max(2.2, u * 0.13 * recoil);
     ctx.beginPath();
-    ctx.arc(u * 0.32, u * 0.14 + bob, u * 1.15, localAim - 0.85, localAim + 0.85);
+    ctx.arc(handPivotX, handPivotY, u * 1.18, localAim - 0.88, localAim + 0.88);
     ctx.stroke();
   }
 
   ctx.save();
-  ctx.translate(u * 0.32, u * 0.14 + bob);
+  ctx.translate(handPivotX, handPivotY);
   ctx.rotate(localAim * 0.55 + cleaveSweep);
 
   ctx.fillStyle = god ? '#fca5a5' : '#94a3b8';
@@ -531,7 +627,7 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.lineTo(u * 0.72, -u * 0.16);
   ctx.lineTo(u * 0.82, -u * 0.2);
   ctx.lineTo(u * 1.14, -u * 0.15);
-  ctx.lineTo(u * 1.36, 0);
+  ctx.lineTo(u * 1.38, 0);
   ctx.lineTo(u * 1.14, u * 0.15);
   ctx.lineTo(u * 0.82, u * 0.2);
   ctx.lineTo(u * 0.72, u * 0.16);
@@ -561,24 +657,27 @@ function paintHeroSven(ctx: CanvasRenderingContext2D, p: PaintContext) {
 /**
  * 2. LINA (The Slayer)
  * Levitating fire mage with asymmetrical crimson/gold dress, smooth parted fiery-orange hair,
- * alternating open-palm Dragon Slave fire casts, and twin raised hands Laguna Blade lightning arc on Ult cast.
+ * coiled flame pullback on windup -> open-palm Dragon Slave fire thrust, rare-idle flame juggle,
+ * and twin raised hands Laguna Blade lightning arc on Ult cast.
  */
 function paintHeroLina(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
-  const hover = Math.sin(timeSec * 3.4) * u * 0.07 - u * 0.07 - ultCast * u * 0.12;
+  const { u, recoil, windup, rareIdle, activeTarget, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
+  const hover = Math.sin(timeSec * 3.4) * u * 0.07 - u * 0.07 - ultCast * u * 0.12 - rareIdle * u * 0.05;
   const flicker = Math.sin(timeSec * 10) * u * 0.04;
-  const reach = atkPhase * u * 0.24;
+  const reach = atkPhase * u * 0.26 - windup * u * 0.16;
+  const leanForward = activeTarget ? 0.06 + atkPhase * 0.08 - windup * 0.1 : 0;
 
   // Flame levitation glow beneath her feet
   ctx.fillStyle = ultActive || ultCast > 0 ? 'rgba(239, 68, 68, 0.42)' : 'rgba(249, 115, 22, 0.35)';
   ctx.beginPath();
-  ctx.ellipse(0, u * 0.68, u * (0.42 + ultCast * 0.2), u * 0.13, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, u * 0.68, u * (0.42 + ultCast * 0.2 + windup * 0.08), u * 0.13, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.save();
   ctx.translate(0, hover);
+  ctx.rotate(leanForward);
 
-  drawHeroStanceLegs(ctx, p, '#7f1d1d', '#fbbf24', '#b91c1c', { stance: 'hover' });
+  drawHeroStanceLegs(ctx, p, '#7f1d1d', '#fbbf24', '#b91c1c', { stance: 'hover', bootColor: '#991b1b' });
 
   // Flowing crimson-gold Slayer split skirt & bodice (sways gracefully with hover)
   const skirtSway = Math.sin(timeSec * 4.4) * u * 0.05;
@@ -669,12 +768,7 @@ function paintHeroLina(ctx: CanvasRenderingContext2D, p: PaintContext) {
   if (ultCast > 0) {
     // Laguna Blade dual-hand overhead plasma arc
     for (const side of [-1, 1]) {
-      ctx.strokeStyle = '#fed7aa';
-      ctx.lineWidth = Math.max(2, u * 0.11);
-      ctx.beginPath();
-      ctx.moveTo(side * u * 0.18, -u * 0.06 + bob);
-      ctx.lineTo(side * u * 0.42, -u * 0.58 + bob);
-      ctx.stroke();
+      drawArticulatedArm(ctx, side * u * 0.18, -u * 0.06 + bob, side * u * 0.42, -u * 0.58 + bob, u * 0.11, '#fed7aa', '#fde047', ink);
     }
     ctx.strokeStyle = '#fef08a';
     ctx.lineWidth = Math.max(2.2, u * 0.11 * ultCast);
@@ -684,21 +778,41 @@ function paintHeroLina(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.lineTo(u * 0.14, -u * 0.66 + bob - flicker);
     ctx.lineTo(u * 0.42, -u * 0.6 + bob);
     ctx.stroke();
-  } else {
-    // Off-hand flame wisp (alternates thrusting forward on backhand casts!)
-    const leftForward = swingDir < 0 ? reach * 1.15 : 0;
-    const rightForward = swingDir > 0 ? reach * 1.15 : 0;
-
-    ctx.strokeStyle = '#fed7aa';
-    ctx.lineWidth = Math.max(1.8, u * 0.1);
+  } else if (rareIdle > 0.04) {
+    // Rare idle: Lina raises hands and juggles a circling fire orb overhead
+    const orbitA = timeSec * 6;
+    drawArticulatedArm(ctx, -u * 0.2, -u * 0.04 + bob, -u * 0.34, -u * 0.34 + bob, u * 0.1, '#fed7aa', '#fb923c', ink);
+    drawArticulatedArm(ctx, u * 0.2, -u * 0.04 + bob, u * 0.34, -u * 0.34 + bob, u * 0.1, '#fed7aa', '#fb923c', ink);
+    const jx = Math.cos(orbitA) * u * 0.28;
+    const jy = -u * 0.78 + Math.sin(orbitA) * u * 0.1 + bob;
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.45)';
     ctx.beginPath();
-    ctx.moveTo(-u * 0.2, 0 + bob);
-    ctx.lineTo(-u * 0.36 + leftForward * 0.6, u * 0.02 + bob - flicker * 0.3);
-    ctx.stroke();
+    ctx.arc(jx, jy, u * 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(jx, jy, u * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Off-hand flame wisp (coils back on windup, thrusts forward on alternating casts!)
+    const leftForward = swingDir < 0 ? reach * 1.15 : -windup * u * 0.08;
+    const rightForward = swingDir > 0 ? reach * 1.15 : -windup * u * 0.08;
+
+    drawArticulatedArm(
+      ctx,
+      -u * 0.2,
+      -u * 0.02 + bob,
+      -u * 0.36 + leftForward * 0.6,
+      u * 0.02 + bob - flicker * 0.3,
+      u * 0.1,
+      '#fed7aa',
+      '#fb923c',
+      ink,
+    );
 
     ctx.fillStyle = 'rgba(251, 146, 60, 0.5)';
     ctx.beginPath();
-    ctx.arc(-u * 0.38 + leftForward * 0.8, u * 0.02 + bob - flicker * 0.4, u * (0.14 + (swingDir < 0 ? recoil * 0.06 : 0)), 0, Math.PI * 2);
+    ctx.arc(-u * 0.38 + leftForward * 0.8, u * 0.02 + bob - flicker * 0.4, u * (0.14 + windup * 0.04 + (swingDir < 0 ? recoil * 0.06 : 0)), 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
@@ -710,15 +824,10 @@ function paintHeroLina(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.translate(u * 0.2, u * 0.02 + bob);
     ctx.rotate(localAim * 0.65);
 
-    ctx.strokeStyle = '#fed7aa';
-    ctx.lineWidth = Math.max(2, u * 0.12);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(u * 0.42 + rightForward, 0);
-    ctx.stroke();
+    drawArticulatedArm(ctx, 0, 0, u * 0.42 + rightForward, 0, u * 0.11, '#fed7aa', '#fde047', ink);
 
     const orbX = u * 0.56 + rightForward;
-    const orbR = u * (0.2 + (level - 1) * 0.03 + (ultActive ? 0.06 : 0) + (swingDir > 0 ? recoil * 0.06 : 0)) + flicker * 0.35;
+    const orbR = u * (0.2 + (level - 1) * 0.03 + windup * 0.05 + (ultActive ? 0.06 : 0) + (swingDir > 0 ? recoil * 0.06 : 0)) + flicker * 0.35;
     ctx.fillStyle = ultActive ? 'rgba(239, 68, 68, 0.5)' : 'rgba(249, 115, 22, 0.42)';
     ctx.beginPath();
     ctx.arc(orbX, 0, orbR * 1.45, 0, Math.PI * 2);
@@ -742,10 +851,11 @@ function paintHeroLina(ctx: CanvasRenderingContext2D, p: PaintContext) {
 /**
  * 3. DROW RANGER (Traxex)
  * Agile archer stance, quiver, midnight-indigo hooded cloak with silver trim, ice-silver locks,
- * dynamic bow draw & crisp snap-release, plus triple Multishot frost-arrow fan on Ult cast.
+ * articulated bow & draw arms pulling string deep to cheek during foreswing windup,
+ * rareIdle bowstring check, plus triple Multishot frost-arrow fan on Ult cast.
  */
 function paintHeroDrowRanger(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, activeTarget, ultCast } = p;
+  const { u, recoil, windup, rareIdle, level, timeSec, localAim, ink, bob, ultActive, activeTarget, ultCast } = p;
   const cloakWave = Math.sin(timeSec * 4.2 + recoil * 2) * u * 0.05;
 
   // Quiver with feathered arrows over back shoulder
@@ -774,7 +884,7 @@ function paintHeroDrowRanger(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  drawHeroStanceLegs(ctx, p, '#1e293b', '#38bdf8', '#334155', { stance: 'wide' });
+  drawHeroStanceLegs(ctx, p, '#1e293b', '#38bdf8', '#334155', { stance: activeTarget ? 'crouch' : 'wide' });
 
   // Sleek midnight-slate armored tunic
   ctx.fillStyle = '#1e3a5f';
@@ -847,19 +957,25 @@ function paintHeroDrowRanger(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.restore();
 
-  // Dynamic Frost Recurve Bow draw & snap
+  // Dynamic Frost Recurve Bow draw & snap (windup pulls arrow deep, recoil snaps string!)
   const drawAmt =
     recoil > 0.65
       ? (1 - recoil) * 0.25
-      : activeTarget
-        ? 0.62 + (1 - recoil) * 0.35
-        : 0.22 + Math.sin(timeSec * 2.5) * 0.06;
-  const pull = drawAmt * u * 0.22;
-  const bowFlex = drawAmt * u * 0.08;
+      : windup > 0.02
+        ? 0.45 + windup * 0.62
+        : activeTarget
+          ? 0.62 + (1 - recoil) * 0.25
+          : 0.2 + rareIdle * 0.25 + Math.sin(timeSec * 2.5) * 0.05;
+  const pull = drawAmt * u * 0.24;
+  const bowFlex = drawAmt * u * 0.09;
 
   ctx.save();
   ctx.translate(u * 0.26, u * 0.08 + bob);
-  ctx.rotate(localAim);
+  ctx.rotate(rareIdle > 0.05 ? -0.35 + Math.sin(rareIdle * Math.PI) * 0.1 : localAim);
+
+  // Extended bow-grip arm & rear string-draw arm
+  drawArticulatedArm(ctx, -u * 0.06, 0, u * 0.34, 0, u * 0.09, '#1e3a5f', '#d8b4fe', ink);
+  drawArticulatedArm(ctx, -u * 0.26, -u * 0.08, -u * 0.02 - pull, 0, u * 0.09, '#1e3a5f', '#d8b4fe', ink);
 
   ctx.strokeStyle = level >= 2 || ultActive ? '#67e8f9' : '#38bdf8';
   ctx.lineWidth = Math.max(2.2, u * 0.115);
@@ -887,7 +1003,7 @@ function paintHeroDrowRanger(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.moveTo(-u * 0.02 - pull, 0);
     ctx.lineTo(u * 0.74 + recoil * u * 0.2, 0);
     ctx.stroke();
-    ctx.fillStyle = '#67e8f9';
+    ctx.fillStyle = windup > 0.45 ? '#a5f3fc' : '#67e8f9';
     ctx.beginPath();
     ctx.moveTo(u * 0.88 + recoil * u * 0.2, 0);
     ctx.lineTo(u * 0.66 + recoil * u * 0.2, -u * 0.1);
@@ -902,12 +1018,13 @@ function paintHeroDrowRanger(ctx: CanvasRenderingContext2D, p: PaintContext) {
 /**
  * 4. EARTHSHAKER (Raigor Stonehoof)
  * Hornless shaggy furry beast-spirit gripping colossal Enchant Totem in 2 hands;
- * hoists totem overhead on windup and slams it down with amber ground shock fissures on strike / Echo Slam.
+ * hoists totem high overhead on foreswing windup and slams it down with amber fissures on strike / Echo Slam,
+ * and rolls broad shoulders / thumps chest during rareIdle.
  */
 function paintHeroEarthshaker(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, atkPhase, ultCast } = p;
-  const magmaGlow = ultActive || ultCast > 0 ? 1 : 0.7 + Math.sin(timeSec * 4.5) * 0.3;
-  const slamRise = ultCast > 0 ? -Math.sin(ultCast * Math.PI) * u * 0.16 : 0;
+  const { u, recoil, windup, rareIdle, level, timeSec, localAim, ink, bob, ultActive, atkPhase, ultCast } = p;
+  const magmaGlow = ultActive || ultCast > 0 || windup > 0.5 ? 1 : 0.7 + Math.sin(timeSec * 4.5) * 0.3;
+  const slamRise = ultCast > 0 ? -Math.sin(ultCast * Math.PI) * u * 0.18 : 0;
 
   // Impact fissures on ground when totem slams down or Echo Slam fires
   if (recoil > 0.35 || ultCast > 0.2) {
@@ -925,7 +1042,7 @@ function paintHeroEarthshaker(ctx: CanvasRenderingContext2D, p: PaintContext) {
   drawHeroStanceLegs(ctx, p, '#57534e', '#f59e0b', '#78350f', { stance: 'crouch' });
 
   ctx.save();
-  ctx.rotate(atkPhase * 0.15);
+  ctx.rotate(atkPhase * 0.18 - windup * 0.16);
 
   // Broad hulking furry beast torso (ochre-chestnut)
   ctx.fillStyle = '#784824';
@@ -942,7 +1059,7 @@ function paintHeroEarthshaker(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = ink * 0.85;
     ctx.beginPath();
-    ctx.ellipse(side * u * 0.44, -u * 0.08 + bob, u * 0.22, u * 0.18, side * 0.3, 0, Math.PI * 2);
+    ctx.ellipse(side * u * 0.44, -u * 0.08 + bob - rareIdle * u * 0.05, u * 0.22, u * 0.18, side * 0.3, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -955,10 +1072,16 @@ function paintHeroEarthshaker(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.lineTo(u * 0.34, u * 0.36 + bob);
   ctx.stroke();
 
-  ctx.fillStyle = level >= 2 || ultActive || ultCast > 0 ? '#fde047' : '#d97706';
+  ctx.fillStyle = level >= 2 || ultActive || ultCast > 0 || windup > 0.4 ? '#fde047' : '#d97706';
   ctx.beginPath();
-  ctx.arc(0, u * 0.14 + bob, u * 0.11, 0, Math.PI * 2);
+  ctx.arc(0, u * 0.14 + bob, u * (0.11 + windup * 0.04), 0, Math.PI * 2);
   ctx.fill();
+
+  // Articulated massive furry forearms bracing totem
+  const leftGripX = rareIdle > 0.05 ? -u * 0.12 : u * 0.22 - windup * u * 0.06;
+  const leftGripY = rareIdle > 0.05 ? u * 0.16 + bob : u * 0.08 + bob - windup * u * 0.24;
+  drawArticulatedArm(ctx, -u * 0.36, -u * 0.04 + bob, leftGripX, leftGripY, u * 0.14, '#a1622a', '#78350f', ink);
+  drawArticulatedArm(ctx, u * 0.36, -u * 0.04 + bob, u * 0.32, u * 0.12 + bob - windup * u * 0.22, u * 0.14, '#a1622a', '#78350f', ink);
 
   // Hornless furry Earthshaker head: shaggy furred brow, pointed furred ears, snub dark nose, chestnut beard
   ctx.save();
@@ -1012,15 +1135,19 @@ function paintHeroEarthshaker(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.stroke();
   ctx.restore();
 
-  // Colossal Enchant Totem slams down dramatically on strike / Echo Slam
+  // Colossal Enchant Totem hoists overhead on windup & slams down on strike / Echo Slam
   const totemRot =
     ultCast > 0
       ? -0.95 + (1 - ultCast) * 2.15
       : recoil > 0.02
-        ? -1.1 + (1 - recoil) * 1.95
-        : -0.78 + Math.sin(timeSec * 3.8) * 0.05;
+        ? -1.25 + (1 - recoil) * 2.1
+        : windup > 0.02
+          ? -0.78 - windup * 0.82
+          : rareIdle > 0.02
+            ? -0.45 + Math.sin(rareIdle * Math.PI * 2) * 0.15
+            : -0.78 + Math.sin(timeSec * 3.8) * 0.05;
   ctx.save();
-  ctx.translate(u * 0.32, u * 0.12 + bob);
+  ctx.translate(u * 0.32, u * 0.12 + bob - windup * u * 0.22);
   ctx.rotate(localAim * 0.35 + totemRot);
 
   ctx.fillStyle = '#57534e';
@@ -1050,10 +1177,11 @@ function paintHeroEarthshaker(ctx: CanvasRenderingContext2D, p: PaintContext) {
 /**
  * 5. JUGGERNAUT (Yurnero)
  * Samurai crouch, crimson ronin waist sash, elongated tapered ivory mask + orange fur mane,
- * alternating iaido forehand/backhand katana slashes, and whirling Blade Fury / Omnislash sword-vortex on Ult!
+ * iaido windup blade sheath coil -> alternating forehand/backhand katana slash -> rareIdle katana twirl,
+ * and whirling Blade Fury / Omnislash sword-vortex on Ult!
  */
 function paintHeroJuggernaut(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
+  const { u, recoil, windup, rareIdle, activeTarget, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
   const sashSway = Math.sin(timeSec * 5 + atkPhase * 2) * u * 0.07;
   const spinning = ultActive || ultCast > 0;
 
@@ -1083,10 +1211,10 @@ function paintHeroJuggernaut(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  drawHeroStanceLegs(ctx, p, '#1c1917', '#fbbf24', '#991b1b', { stance: 'crouch' });
+  drawHeroStanceLegs(ctx, p, '#1c1917', '#fbbf24', '#991b1b', { stance: activeTarget ? 'crouch' : 'wide' });
 
   ctx.save();
-  ctx.rotate(atkPhase * 0.14 * swingDir);
+  ctx.rotate(atkPhase * 0.16 * swingDir - windup * 0.14 * swingDir);
 
   // Bare muscular bronze-tanned chest + dark samurai hakama waist
   ctx.fillStyle = '#c27b48';
@@ -1113,6 +1241,20 @@ function paintHeroJuggernaut(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.moveTo(-u * 0.26, -u * 0.12 + bob);
   ctx.lineTo(u * 0.24, u * 0.24 + bob);
   ctx.stroke();
+
+  // Articulated ronin arms (left hand rests on scabbard or braces sword grip)
+  drawArticulatedArm(
+    ctx,
+    -u * 0.3,
+    -u * 0.04 + bob,
+    rareIdle > 0.05 ? -u * 0.22 : u * 0.18 - windup * u * 0.12,
+    rareIdle > 0.05 ? -u * 0.28 + bob : u * 0.14 + bob,
+    u * 0.11,
+    '#c27b48',
+    '#f1ece1',
+    ink,
+  );
+  drawArticulatedArm(ctx, u * 0.3, -u * 0.04 + bob, u * 0.28 - windup * u * 0.1, u * 0.1 + bob, u * 0.11, '#c27b48', '#f1ece1', ink);
 
   // Crimson-gold samurai sode shoulder plate
   ctx.fillStyle = '#b91c1c';
@@ -1192,10 +1334,14 @@ function paintHeroJuggernaut(ctx: CanvasRenderingContext2D, p: PaintContext) {
   const bladeRot = spinning
     ? timeSec * 18
     : recoil > 0.02
-      ? swingDir * (-1.1 + (1 - recoil) * 2.25)
-      : -0.45 + Math.sin(timeSec * 4) * 0.05;
+      ? swingDir * (-1.15 + (1 - recoil) * 2.3)
+      : windup > 0.02
+        ? swingDir * (-0.35 - windup * 0.95)
+        : rareIdle > 0.02
+          ? rareIdle * Math.PI * 2 - 0.45
+          : -0.45 + Math.sin(timeSec * 4) * 0.05;
   ctx.save();
-  ctx.translate(u * 0.28, u * 0.1 + bob);
+  ctx.translate(u * 0.28 - windup * u * 0.1, u * 0.1 + bob);
   ctx.rotate(localAim * 0.5 + bladeRot);
 
   ctx.strokeStyle = level >= 2 || spinning ? '#fb7185' : '#e2e8f0';
@@ -1226,33 +1372,36 @@ function paintHeroJuggernaut(ctx: CanvasRenderingContext2D, p: PaintContext) {
 
 /**
  * 6. CRYSTAL MAIDEN (Rylai)
- * Snow-gliding robes, flared white fur mantle, V-arched sapphire hood, blonde locks,
- * Snowflake Scepter sweep on attack, and overhead Freezing Field 6-crystal halo on Ult cast.
+ * Snow-gliding robes, flared white fur mantle, V-arched sapphire hood, blonde twin-braids,
+ * frost-gathering windup pullback -> Snowflake Scepter sweep on attack, rare-idle scepter twirl,
+ * and overhead Freezing Field 6-crystal halo on Ult cast.
  */
 function paintHeroCrystalMaiden(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, ultCast } = p;
-  const pulse = 0.85 + Math.sin(timeSec * 4) * 0.15;
-  const glide = Math.sin(timeSec * 3.1) * u * 0.045;
+  const { u, recoil, windup, rareIdle, activeTarget, level, timeSec, localAim, ink, bob, ultActive, ultCast } = p;
+  const pulse = 0.85 + Math.sin(timeSec * 4) * 0.15 + windup * 0.15;
+  const glide = Math.sin(timeSec * 3.1) * u * 0.045 - windup * u * 0.03;
 
   ctx.save();
   ctx.translate(0, glide);
 
-  drawHeroStanceLegs(ctx, p, '#1e3a8a', '#f8fafc', undefined, { stance: 'hover' });
+  drawHeroStanceLegs(ctx, p, '#1e3a8a', '#f8fafc', undefined, { stance: 'hover', bootColor: '#1e40af' });
 
-  // Freezing Field rotating crystal halo overhead during ult cast
-  if (ultCast > 0) {
+  // Freezing Field rotating crystal halo overhead during ult cast (or mini rareIdle snow flurry)
+  if (ultCast > 0 || rareIdle > 0.1) {
+    const count = ultCast > 0 ? 6 : 3;
+    const spinRate = ultCast > 0 ? 5 : 3.2;
     ctx.fillStyle = '#e0f2fe';
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = ink * 0.55;
-    for (let k = 0; k < 6; k++) {
-      const a = timeSec * 5 + (k * Math.PI) / 3;
-      const fx = Math.cos(a) * u * 0.75;
-      const fy = -u * 0.85 + Math.sin(a) * u * 0.24 + bob;
+    for (let k = 0; k < count; k++) {
+      const a = timeSec * spinRate + (k * Math.PI * 2) / count;
+      const fx = Math.cos(a) * u * (ultCast > 0 ? 0.75 : 0.48);
+      const fy = -u * (ultCast > 0 ? 0.85 : 0.78) + Math.sin(a) * u * 0.2 + bob;
       ctx.beginPath();
-      ctx.moveTo(fx, fy - u * 0.11);
-      ctx.lineTo(fx + u * 0.07, fy);
-      ctx.lineTo(fx, fy + u * 0.11);
-      ctx.lineTo(fx - u * 0.07, fy);
+      ctx.moveTo(fx, fy - u * 0.1);
+      ctx.lineTo(fx + u * 0.065, fy);
+      ctx.lineTo(fx, fy + u * 0.1);
+      ctx.lineTo(fx - u * 0.065, fy);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -1278,6 +1427,12 @@ function paintHeroCrystalMaiden(ctx: CanvasRenderingContext2D, p: PaintContext) 
   ctx.moveTo(-u * 0.38, u * 0.58);
   ctx.lineTo(u * 0.38, u * 0.58);
   ctx.stroke();
+
+  // Articulated fur-cuffed arms
+  const offHandX = rareIdle > 0.05 ? -u * 0.26 : -u * 0.36 + windup * u * 0.08;
+  const offHandY = rareIdle > 0.05 ? -u * 0.28 + bob : -u * 0.02 + bob - recoil * u * 0.08;
+  drawArticulatedArm(ctx, -u * 0.24, -u * 0.08 + bob, offHandX, offHandY, u * 0.1, '#0284c7', '#fed7aa', ink);
+  drawArticulatedArm(ctx, u * 0.24, -u * 0.08 + bob, u * 0.36 - windup * u * 0.08, u * 0.08 + bob, u * 0.1, '#0284c7', '#fed7aa', ink);
 
   // Flared white Arctic fur shoulder mantle
   ctx.fillStyle = '#f8fafc';
@@ -1351,13 +1506,25 @@ function paintHeroCrystalMaiden(ctx: CanvasRenderingContext2D, p: PaintContext) 
   // Off-hand frost sparkle
   ctx.fillStyle = 'rgba(125, 211, 252, 0.5)';
   ctx.beginPath();
-  ctx.arc(-u * 0.36, -u * 0.02 + bob, u * 0.12 * pulse, 0, Math.PI * 2);
+  ctx.arc(offHandX, offHandY, u * (0.12 + windup * 0.05) * pulse, 0, Math.PI * 2);
   ctx.fill();
 
-  // Snowflake Crystal Staff sweeping forward on cast or raised on Ult
+  // Snowflake Crystal Staff tilting back on windup, sweeping forward on cast, twirling on rareIdle
+  const staffRot =
+    ultCast > 0
+      ? -0.15
+      : recoil > 0.02
+        ? localAim * 0.4 + recoil * 0.52
+        : windup > 0.02
+          ? localAim * 0.3 - windup * 0.48
+          : rareIdle > 0.02
+            ? Math.sin(rareIdle * Math.PI * 2) * 0.45
+            : activeTarget
+              ? localAim * 0.35 + 0.08
+              : localAim * 0.25 + Math.sin(timeSec * 2.8) * 0.05;
   ctx.save();
-  ctx.translate(u * 0.36, u * 0.14 + bob);
-  ctx.rotate(ultCast > 0 ? -0.15 : localAim * 0.38 + recoil * 0.45);
+  ctx.translate(u * 0.36 - windup * u * 0.08, u * 0.14 + bob);
+  ctx.rotate(staffRot);
 
   ctx.strokeStyle = '#bae6fd';
   ctx.lineWidth = Math.max(2, u * 0.095);
@@ -1370,13 +1537,13 @@ function paintHeroCrystalMaiden(ctx: CanvasRenderingContext2D, p: PaintContext) 
   const tipY = -u * 0.88;
   ctx.fillStyle = ultActive || ultCast > 0 ? 'rgba(103, 232, 249, 0.58)' : 'rgba(56, 189, 248, 0.42)';
   ctx.beginPath();
-  ctx.arc(tipX, tipY, u * (0.28 + level * 0.03 + recoil * 0.08) * pulse, 0, Math.PI * 2);
+  ctx.arc(tipX, tipY, u * (0.28 + level * 0.03 + recoil * 0.08 + windup * 0.06) * pulse, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = '#e0f2fe';
   ctx.lineWidth = Math.max(1.3, u * 0.068);
   for (let a = 0; a < 3; a++) {
-    const ang = (a * Math.PI) / 3 + timeSec * 1.6;
+    const ang = (a * Math.PI) / 3 + timeSec * (1.6 + windup * 3);
     const r = u * 0.21;
     ctx.beginPath();
     ctx.moveTo(tipX - Math.cos(ang) * r, tipY - Math.sin(ang) * r);
@@ -1390,12 +1557,13 @@ function paintHeroCrystalMaiden(ctx: CanvasRenderingContext2D, p: PaintContext) 
 /**
  * 7. SNIPER (Kardel Sharpeye)
  * Braced Keen crouch, asymmetrical green brass goggles, pointed pink Keen ears, white beard,
- * sharp rifle kickback + muzzle flash + ejecting spinning brass shell casing on shot,
- * and crimson Assassinate laser sight when Ult is active/cast.
+ * bandolier strap, sharp rifle aim-squint on windup -> kickback + muzzle flash + spinning brass shell casing,
+ * rareIdle goggle adjust, and crimson Assassinate laser sight when Ult is active/cast.
  */
 function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, localAim, ink, bob, ultActive, ultCast } = p;
-  const kickBack = recoil * u * 0.18;
+  const { u, recoil, windup, rareIdle, activeTarget, level, localAim, ink, bob, ultActive, ultCast } = p;
+  const kickBack = recoil * u * 0.18 + windup * u * 0.04;
+  const scopeLean = activeTarget ? windup * u * 0.05 : 0;
 
   // Rust-red Keen explorer back-cape
   ctx.fillStyle = '#7f1d1d';
@@ -1409,9 +1577,9 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  drawHeroStanceLegs(ctx, p, '#451a03', '#ca8a04', undefined, { stance: 'crouch' });
+  drawHeroStanceLegs(ctx, p, '#451a03', '#ca8a04', undefined, { stance: 'crouch', bootColor: '#292524' });
 
-  // Olive-brown explorer coat + yellow-mustard Keen shoulder guard
+  // Olive-brown explorer coat + ammo bandolier + yellow-mustard Keen shoulder guard
   ctx.fillStyle = '#57534e';
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink;
@@ -1420,15 +1588,25 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
+  // Ammo bandolier strap
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = Math.max(1.8, u * 0.085);
+  ctx.beginPath();
+  ctx.moveTo(-u * 0.26, -u * 0.02 + bob);
+  ctx.lineTo(u * 0.24, u * 0.38 + bob);
+  ctx.stroke();
+
   ctx.fillStyle = '#ca8a04';
+  ctx.strokeStyle = '#090d14';
+  ctx.lineWidth = ink * 0.8;
   ctx.beginPath();
   ctx.ellipse(-u * 0.34, 0 + bob, u * 0.15, u * 0.12, -0.25, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Head
+  // Head (leans down slightly onto scope during windup/aim!)
   ctx.save();
-  ctx.translate(0, -u * 0.36 + bob);
+  ctx.translate(scopeLean, -u * 0.36 + bob + windup * u * 0.04);
 
   ctx.fillStyle = '#f472b6';
   ctx.strokeStyle = '#090d14';
@@ -1475,7 +1653,7 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#4ade80';
+  ctx.fillStyle = windup > 0.5 ? '#86efac' : '#4ade80';
   ctx.strokeStyle = level >= 2 ? '#fde047' : '#a16207';
   ctx.beginPath();
   ctx.arc(u * 0.15, -u * 0.04, u * 0.115, 0, Math.PI * 2);
@@ -1488,10 +1666,15 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.restore();
 
-  // Long Brass-Scoped Keen Rifle + ejected brass shell on fire
+  // Rare idle: off-hand reaches up to adjust goggles; normally braces barrel
+  if (rareIdle > 0.05) {
+    drawArticulatedArm(ctx, -u * 0.26, u * 0.04 + bob, -u * 0.12, -u * 0.34 + bob, u * 0.09, '#57534e', '#f9a8d4', ink);
+  }
+
+  // Long Brass-Scoped Keen Rifle + articulated trigger/barrel hands + ejected brass shell on fire
   ctx.save();
   ctx.translate(u * 0.08, u * 0.12 + bob);
-  ctx.rotate(localAim - recoil * 0.14);
+  ctx.rotate(rareIdle > 0.05 ? -0.35 : localAim - recoil * 0.14);
   ctx.translate(-kickBack, 0);
 
   ctx.fillStyle = '#78350f';
@@ -1514,6 +1697,12 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
+  // Bracing hands on rifle grip & forend
+  drawArticulatedArm(ctx, -u * 0.16, u * 0.06, u * 0.04, u * 0.04, u * 0.085, '#57534e', '#f9a8d4', ink);
+  if (rareIdle <= 0.05) {
+    drawArticulatedArm(ctx, u * 0.12, u * 0.04, u * 0.46, u * 0.03, u * 0.085, '#57534e', '#f9a8d4', ink);
+  }
+
   // Ejected spinning brass shell casing arcing backward
   if (recoil > 0.2) {
     const shellT = 1 - recoil;
@@ -1528,12 +1717,13 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.stroke();
   }
 
-  if (ultActive || ultCast > 0) {
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.88)';
-    ctx.lineWidth = Math.max(1.4, u * 0.05);
+  // Assassinate crimson laser sight (and faint scope lock-on glint on late windup!)
+  if (ultActive || ultCast > 0 || windup > 0.55) {
+    ctx.strokeStyle = ultActive || ultCast > 0 ? 'rgba(239, 68, 68, 0.88)' : 'rgba(248, 113, 113, 0.48)';
+    ctx.lineWidth = Math.max(1.2, u * (ultActive || ultCast > 0 ? 0.05 : 0.03));
     ctx.beginPath();
     ctx.moveTo(u * 1.26, 0);
-    ctx.lineTo(u * 2.0, 0);
+    ctx.lineTo(u * (ultActive || ultCast > 0 ? 2.0 : 1.75), 0);
     ctx.stroke();
   }
 
@@ -1549,13 +1739,14 @@ function paintHeroSniper(ctx: CanvasRenderingContext2D, p: PaintContext) {
 /**
  * 8. ZEUS (Lord of Olympia — 6.86 Remodel)
  * Shirtless muscular Olympian with glowing cyan chest lightning tattoos, golden pteruges kilt,
- * alternating left/right Arc Lightning casts, and dual raised arms summoning sky-bolts on Ult cast!
+ * articulated gauntlets charging crackling orbs on windup -> alternating Arc Lightning throws,
+ * rareIdle static ball bounce, and dual raised arms summoning sky-bolts on Ult cast!
  */
 function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
+  const { u, recoil, windup, rareIdle, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
   const crackle = Math.sin(timeSec * 14) * u * 0.06;
-  const hover = Math.sin(timeSec * 3.8) * u * 0.045 - u * 0.04;
-  const reach = atkPhase * u * 0.24;
+  const hover = Math.sin(timeSec * 3.8) * u * 0.045 - u * 0.04 - ultCast * u * 0.08;
+  const reach = atkPhase * u * 0.25 - windup * u * 0.14;
 
   ctx.save();
   ctx.translate(0, hover);
@@ -1572,7 +1763,7 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  drawHeroStanceLegs(ctx, p, '#b45309', '#fde047', '#d97706', { stance: 'hover' });
+  drawHeroStanceLegs(ctx, p, '#b45309', '#fde047', '#d97706', { stance: 'hover', bootColor: '#78350f' });
 
   // Shirtless muscular tanned Olympian chest
   ctx.fillStyle = '#d99b66';
@@ -1588,7 +1779,7 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.stroke();
 
   // Glowing cyan lightning rune tattoos across chest
-  ctx.strokeStyle = ultActive || ultCast > 0 ? '#fef08a' : '#38bdf8';
+  ctx.strokeStyle = ultActive || ultCast > 0 || windup > 0.5 ? '#fef08a' : '#38bdf8';
   ctx.lineWidth = Math.max(1.3, u * 0.06);
   ctx.beginPath();
   ctx.moveTo(-u * 0.2, -u * 0.04 + bob);
@@ -1674,12 +1865,7 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
   if (ultCast > 0) {
     // Thundergod's Wrath: Both muscular arms raised summoning jagged sky bolts!
     for (const side of [-1, 1]) {
-      ctx.strokeStyle = '#d99b66';
-      ctx.lineWidth = Math.max(2.2, u * 0.14);
-      ctx.beginPath();
-      ctx.moveTo(side * u * 0.28, -u * 0.04 + bob);
-      ctx.lineTo(side * u * 0.52, -u * 0.56 + bob);
-      ctx.stroke();
+      drawArticulatedArm(ctx, side * u * 0.28, -u * 0.04 + bob, side * u * 0.52, -u * 0.56 + bob, u * 0.13, '#d99b66', '#fbbf24', ink);
 
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = Math.max(2, u * 0.09);
@@ -1689,21 +1875,31 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
       ctx.lineTo(side * u * 0.62, -u * 1.15 + bob);
       ctx.stroke();
     }
-  } else {
-    // Alternating left/right crackling Arc Lightning casts
-    const leftPush = swingDir < 0 ? reach : 0;
-    const rightPush = swingDir > 0 ? reach : 0;
-
-    // Off-hand crackling palm
-    ctx.strokeStyle = '#d99b66';
-    ctx.lineWidth = Math.max(2, u * 0.12);
-    ctx.beginPath();
-    ctx.moveTo(-u * 0.28, -u * 0.02 + bob);
-    ctx.lineTo(-u * 0.46 + leftPush * 0.7, u * 0.06 + bob);
-    ctx.stroke();
+  } else if (rareIdle > 0.04) {
+    // Rare idle: Zeus bounces a crackling electric orb from palm to palm
+    drawArticulatedArm(ctx, -u * 0.28, -u * 0.02 + bob, -u * 0.4, -u * 0.2 + bob, u * 0.12, '#d99b66', '#fbbf24', ink);
+    drawArticulatedArm(ctx, u * 0.28, -u * 0.02 + bob, u * 0.4, -u * 0.2 + bob, u * 0.12, '#d99b66', '#fbbf24', ink);
+    const arcT = Math.sin(rareIdle * Math.PI * 2);
+    const bx = arcT * u * 0.36;
+    const by = -u * 0.28 - Math.abs(Math.cos(rareIdle * Math.PI * 2)) * u * 0.26 + bob;
     ctx.fillStyle = '#7dd3fc';
     ctx.beginPath();
-    ctx.arc(-u * 0.5 + leftPush * 0.9, u * 0.06 + bob, u * (0.1 + (swingDir < 0 ? recoil * 0.06 : 0)), 0, Math.PI * 2);
+    ctx.arc(bx, by, u * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(bx, by, u * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Alternating left/right crackling Arc Lightning casts
+    const leftPush = swingDir < 0 ? reach : -windup * u * 0.06;
+    const rightPush = swingDir > 0 ? reach : -windup * u * 0.06;
+
+    // Off-hand crackling palm
+    drawArticulatedArm(ctx, -u * 0.28, -u * 0.02 + bob, -u * 0.46 + leftPush * 0.7, u * 0.06 + bob, u * 0.12, '#d99b66', '#fbbf24', ink);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.arc(-u * 0.5 + leftPush * 0.9, u * 0.06 + bob, u * (0.1 + windup * 0.04 + (swingDir < 0 ? recoil * 0.06 : 0)), 0, Math.PI * 2);
     ctx.fill();
 
     // Primary casting arm + jagged lightning bolt
@@ -1711,12 +1907,7 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
     ctx.translate(u * 0.28, u * 0.02 + bob);
     ctx.rotate(localAim * 0.65);
 
-    ctx.strokeStyle = '#d99b66';
-    ctx.lineWidth = Math.max(2.2, u * 0.15);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(u * 0.36 + rightPush, 0);
-    ctx.stroke();
+    drawArticulatedArm(ctx, 0, 0, u * 0.36 + rightPush, 0, u * 0.13, '#d99b66', '#fbbf24', ink);
 
     const orbX = u * 0.58 + rightPush;
     ctx.strokeStyle = ultActive ? '#fef08a' : '#7dd3fc';
@@ -1729,7 +1920,7 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
 
     ctx.fillStyle = '#e0f2fe';
     ctx.beginPath();
-    ctx.arc(orbX, 0, u * (0.17 + (level - 1) * 0.025 + (swingDir > 0 ? recoil * 0.08 : 0) + (ultActive ? 0.05 : 0)), 0, Math.PI * 2);
+    ctx.arc(orbX, 0, u * (0.17 + (level - 1) * 0.025 + windup * 0.05 + (swingDir > 0 ? recoil * 0.08 : 0) + (ultActive ? 0.05 : 0)), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -1739,15 +1930,16 @@ function paintHeroZeus(ctx: CanvasRenderingContext2D, p: PaintContext) {
 /**
  * 9. PHANTOM ASSASSIN (Mortred)
  * Nocturnal assassin crouch, high barbed shoulder collar, open-jaw steel helm, dark ponytail,
- * trailing teal-shadow Coup de Grace blur ghost during strikes / Phantom Strike, & rapid twin-pronged glaive sweep!
+ * trailing teal-shadow Coup de Grace blur ghost during windup/strikes/Phantom Strike,
+ * windup low coil -> twin-pronged glaive lunge slash -> rareIdle glaive shoulder spin!
  */
 function paintHeroPhantomAssassin(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
+  const { u, recoil, windup, rareIdle, activeTarget, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
   const cloakWave = Math.sin(timeSec * 5.2 + atkPhase * 2) * u * 0.06;
-  const dashOffset = atkPhase * u * 0.16;
+  const dashOffset = atkPhase * u * 0.17 - windup * u * 0.08;
 
-  // Phantom Blur afterimage silhouette during strike lunge or Phantom Strike Ult!
-  if (recoil > 0.25 || ultCast > 0 || ultActive) {
+  // Phantom Blur afterimage silhouette during strike lunge, windup, or Phantom Strike Ult!
+  if (recoil > 0.22 || ultCast > 0 || ultActive || windup > 0.5) {
     const blurShift = -u * (0.28 + ultCast * 0.18 + atkPhase * 0.12);
     ctx.fillStyle = ultCast > 0 ? 'rgba(94, 234, 212, 0.34)' : 'rgba(45, 212, 191, 0.24)';
     ctx.beginPath();
@@ -1771,10 +1963,10 @@ function paintHeroPhantomAssassin(ctx: CanvasRenderingContext2D, p: PaintContext
   ctx.fill();
   ctx.stroke();
 
-  drawHeroStanceLegs(ctx, p, '#115e59', '#5eead4', '#0f766e', { stance: 'crouch' });
+  drawHeroStanceLegs(ctx, p, '#115e59', '#5eead4', '#0f766e', { stance: activeTarget ? 'crouch' : 'wide', bootColor: '#0f172a' });
 
   ctx.save();
-  ctx.rotate(atkPhase * 0.16);
+  ctx.rotate(atkPhase * 0.16 - windup * 0.14);
 
   // Sleek dark-teal Assassin bodysuit
   ctx.fillStyle = '#0f766e';
@@ -1788,6 +1980,10 @@ function paintHeroPhantomAssassin(ctx: CanvasRenderingContext2D, p: PaintContext
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  // Articulated nocturnal assassin arms
+  drawArticulatedArm(ctx, -u * 0.26, -u * 0.04 + bob, -u * 0.44 + atkPhase * u * 0.1, u * 0.16 + bob, u * 0.095, '#0f766e', '#5eead4', ink);
+  drawArticulatedArm(ctx, u * 0.26, -u * 0.04 + bob, u * 0.26 - windup * u * 0.08, u * 0.08 + bob, u * 0.095, '#0f766e', '#5eead4', ink);
 
   // High swept barbed dark-teal & silver shoulder collar wings
   ctx.fillStyle = '#334155';
@@ -1870,10 +2066,17 @@ function paintHeroPhantomAssassin(ctx: CanvasRenderingContext2D, p: PaintContext
     ctx.stroke();
   }
 
-  // Executioner's Edge curved twin-pronged glaive
-  const glaiveRot = recoil > 0.02 ? swingDir * (-1.05 + (1 - recoil) * 2.2) : -0.32;
+  // Executioner's Edge curved twin-pronged glaive (windup coil -> rapid slash -> rareIdle twirl)
+  const glaiveRot =
+    recoil > 0.02
+      ? swingDir * (-1.1 + (1 - recoil) * 2.25)
+      : windup > 0.02
+        ? swingDir * (-0.32 - windup * 0.92)
+        : rareIdle > 0.02
+          ? rareIdle * Math.PI * 2 - 0.32
+          : -0.32;
   ctx.save();
-  ctx.translate(u * 0.26, u * 0.08 + bob);
+  ctx.translate(u * 0.26 - windup * u * 0.08, u * 0.08 + bob);
   ctx.rotate(localAim * 0.5 + glaiveRot);
 
   ctx.strokeStyle = '#94a3b8';
@@ -1909,12 +2112,13 @@ function paintHeroPhantomAssassin(ctx: CanvasRenderingContext2D, p: PaintContext
 /**
  * 10. INVOKER (Carl — Arsenal Magus)
  * High-elf Magus robes, upturned ivory-gold collar + plum cape, straight ash-blonde hair,
- * 3 orbiting Quas/Wex/Exort orbs that accelerate and rise into an invoked Cataclysm triangle on strike/ult!
+ * 3 orbiting Quas/Wex/Exort orbs that compress inward on windup, fire forward on strike,
+ * float majestically during rareIdle contemplation, and rise into an invoked Cataclysm triangle on Ult!
  */
 function paintHeroInvoker(ctx: CanvasRenderingContext2D, p: PaintContext) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
-  const hover = Math.sin(timeSec * 3.2) * u * 0.055 - u * 0.04;
-  const reach = atkPhase * u * 0.24;
+  const { u, recoil, windup, rareIdle, level, timeSec, localAim, ink, bob, ultActive, atkPhase, swingDir, ultCast } = p;
+  const hover = Math.sin(timeSec * 3.2) * u * 0.055 - u * 0.04 - rareIdle * u * 0.05;
+  const reach = atkPhase * u * 0.25 - windup * u * 0.14;
 
   ctx.save();
   ctx.translate(0, hover);
@@ -1931,7 +2135,7 @@ function paintHeroInvoker(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.stroke();
 
-  drawHeroStanceLegs(ctx, p, '#581c87', '#fbbf24', undefined, { stance: 'hover' });
+  drawHeroStanceLegs(ctx, p, '#581c87', '#fbbf24', undefined, { stance: 'hover', bootColor: '#3b0764' });
 
   // Maroon & gold Magus robes
   ctx.fillStyle = '#7f1d1d';
@@ -2009,39 +2213,31 @@ function paintHeroInvoker(ctx: CanvasRenderingContext2D, p: PaintContext) {
   ctx.fill();
   ctx.restore();
 
-  // Casting hands (raised during Ult Cataclysm, alternating thrust on attacks)
+  // Articulated casting arms & hands (raised during Ult Cataclysm, poised during rareIdle, alternating thrust on attack)
   if (ultCast > 0) {
     for (const side of [-1, 1]) {
-      ctx.fillStyle = '#fed7aa';
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = ink * 0.7;
-      ctx.beginPath();
-      ctx.arc(side * u * 0.42, -u * 0.42 + bob, u * 0.11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawArticulatedArm(ctx, side * u * 0.24, -u * 0.02 + bob, side * u * 0.42, -u * 0.42 + bob, u * 0.1, '#7f1d1d', '#fed7aa', ink);
     }
+  } else if (rareIdle > 0.04) {
+    drawArticulatedArm(ctx, -u * 0.24, -u * 0.02 + bob, -u * 0.38, -u * 0.2 + bob, u * 0.095, '#7f1d1d', '#fed7aa', ink);
+    drawArticulatedArm(ctx, u * 0.24, -u * 0.02 + bob, u * 0.38, -u * 0.2 + bob, u * 0.095, '#7f1d1d', '#fed7aa', ink);
   } else {
+    drawArticulatedArm(
+      ctx,
+      -u * 0.24,
+      -u * 0.02 + bob,
+      -u * 0.3 + (swingDir < 0 ? reach * 0.8 : -windup * u * 0.08),
+      -u * 0.04 + bob,
+      u * 0.095,
+      '#7f1d1d',
+      '#fed7aa',
+      ink,
+    );
     ctx.save();
     ctx.translate(u * 0.24, u * 0.04 + bob);
     ctx.rotate(localAim * 0.6);
-    ctx.fillStyle = '#fed7aa';
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = ink * 0.7;
-    ctx.beginPath();
-    ctx.arc(u * 0.28 + (swingDir > 0 ? reach : reach * 0.4), 0, u * 0.11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    drawArticulatedArm(ctx, 0, 0, u * 0.28 + (swingDir > 0 ? reach : reach * 0.4), 0, u * 0.095, '#7f1d1d', '#fed7aa', ink);
     ctx.restore();
-
-    if (swingDir < 0 && recoil > 0.15) {
-      ctx.fillStyle = '#fed7aa';
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = ink * 0.7;
-      ctx.beginPath();
-      ctx.arc(-u * 0.3 + reach * 0.8, -u * 0.04 + bob, u * 0.105, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
   }
 
   // Orbiting Quas (cyan), Wex (violet), Exort (orange) spheres — converge into Cataclysm triangle on cast!
@@ -2052,10 +2248,10 @@ function paintHeroInvoker(ctx: CanvasRenderingContext2D, p: PaintContext) {
     'rgba(251, 146, 60, 0.36)',
   ];
   const orbR = u * (0.145 + (level - 1) * 0.02 + (ultActive || ultCast > 0 ? 0.045 : 0));
-  const orbRise = ultCast * u * 0.46 + atkPhase * u * 0.14;
-  const rx = u * (0.86 - ultCast * 0.22);
-  const ry = u * (0.36 - ultCast * 0.12);
-  const spinSpeed = ultActive || ultCast > 0 ? 5.6 : 2.6 + recoil * 2.4;
+  const orbRise = ultCast * u * 0.46 + atkPhase * u * 0.14 + rareIdle * u * 0.2;
+  const rx = u * (0.86 - ultCast * 0.22 - windup * 0.16);
+  const ry = u * (0.36 - ultCast * 0.12 - windup * 0.06);
+  const spinSpeed = ultActive || ultCast > 0 ? 5.6 : 2.6 + recoil * 2.4 + windup * 2.8;
 
   const orbCoords: Array<[number, number]> = [];
   for (let idx = 0; idx < 3; idx++) {
@@ -2065,8 +2261,8 @@ function paintHeroInvoker(ctx: CanvasRenderingContext2D, p: PaintContext) {
     orbCoords.push([ox, oy]);
   }
 
-  // Invoked arcane triangle beam connecting Q-W-E on Ult / attack snap
-  if (ultCast > 0.1 || recoil > 0.35) {
+  // Invoked arcane triangle beam connecting Q-W-E on Ult / attack snap / late windup
+  if (ultCast > 0.1 || recoil > 0.35 || windup > 0.7) {
     ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
     ctx.lineWidth = Math.max(1.2, u * 0.055);
     ctx.beginPath();
@@ -2113,8 +2309,14 @@ function paintHeroWings(
   accent: string,
   spanScale = 1,
 ) {
-  const { u, ink, timeSec, bob, atkPhase, ultCast } = p;
-  const flap = Math.sin(timeSec * 6.5) * u * 0.12 - (atkPhase + ultCast) * u * 0.16;
+  const { u, ink, timeSec, bob, atkPhase, ultCast, windup, walkPhase, moveSpeed, rareIdle } = p;
+  const wingBeatFreq = 5.8 + moveSpeed * 4.2;
+  const flap =
+    Math.sin(timeSec * wingBeatFreq + walkPhase * 0.5) * u * (0.11 + moveSpeed * 0.06) -
+    (atkPhase + ultCast) * u * 0.18 -
+    windup * u * 0.14 -
+    rareIdle * u * 0.12;
+  const flare = 1 + windup * 0.12 + rareIdle * 0.1;
   ctx.fillStyle = fill;
   ctx.strokeStyle = accent;
   ctx.lineWidth = ink * 0.85;
@@ -2122,9 +2324,9 @@ function paintHeroWings(
     ctx.beginPath();
     ctx.moveTo(side * u * 0.14, -u * 0.1 + bob);
     ctx.quadraticCurveTo(
-      side * u * 1.04 * spanScale,
+      side * u * 1.04 * spanScale * flare,
       -u * 0.72 * spanScale + flap,
-      side * u * 0.84 * spanScale,
+      side * u * 0.84 * spanScale * flare,
       u * 0.16 + flap * 0.5,
     );
     ctx.quadraticCurveTo(side * u * 0.52 * spanScale, u * 0.22, side * u * 0.18, u * 0.14 + bob);
@@ -2135,14 +2337,16 @@ function paintHeroWings(
 }
 
 function paintHeroCloak(ctx: CanvasRenderingContext2D, p: PaintContext, cloakColor: string) {
-  const { u, ink, timeSec, bob, atkPhase } = p;
-  const flutter = Math.sin(timeSec * 4.6 + atkPhase * 2) * u * 0.06;
+  const { u, ink, timeSec, bob, atkPhase, windup, moveSpeed, rareIdle } = p;
+  const flutter =
+    Math.sin(timeSec * (4.4 + moveSpeed * 3.5) + atkPhase * 2) * u * (0.055 + moveSpeed * 0.05 + windup * 0.03) +
+    rareIdle * u * 0.04;
   ctx.fillStyle = cloakColor;
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink * 0.9;
   ctx.beginPath();
   ctx.moveTo(-u * 0.24, -u * 0.2 + bob);
-  ctx.quadraticCurveTo(-u * 0.78, u * 0.18 + flutter, -u * 0.64, u * 0.7 + flutter * 0.5);
+  ctx.quadraticCurveTo(-u * (0.78 + moveSpeed * 0.1 + windup * 0.08), u * 0.18 + flutter, -u * 0.64, u * 0.7 + flutter * 0.5);
   ctx.lineTo(-u * 0.16, u * 0.64);
   ctx.closePath();
   ctx.fill();
@@ -2160,17 +2364,18 @@ function paintHeroMountBase(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ): number {
-  const { u, ink, timeSec, atkPhase, ultCast, bob } = p;
+  const { u, ink, timeSec, atkPhase, ultCast, bob, windup, walkPhase, moveSpeed, rareIdle } = p;
   const mountFill = spec.mountColor ?? spec.secondary;
   const mountTrim = spec.mountAccent ?? spec.glowColor;
-  const rearAngle = -atkPhase * 0.18 - ultCast * 0.22;
-  const stride = Math.sin(timeSec * 6.5) * u * 0.09 + atkPhase * u * 0.12;
+  const rearAngle = -atkPhase * 0.18 - ultCast * 0.22 + windup * 0.14;
+  const stride = Math.sin(walkPhase) * u * 0.12 * moveSpeed + Math.sin(timeSec * 2.5) * u * 0.015 + atkPhase * u * 0.1;
 
   if (heroId === 'batrider') {
-    const hover = Math.sin(timeSec * 5.2) * u * 0.08 - u * 0.12;
-    const flap = Math.sin(timeSec * 8.5) * u * 0.2;
+    const hover = Math.sin(timeSec * 5.2) * u * 0.08 - u * 0.12 - windup * u * 0.06;
+    const flap = Math.sin(timeSec * (8.5 + moveSpeed * 3.5)) * u * 0.2 - windup * u * 0.14;
     ctx.save();
     ctx.translate(0, hover);
+    ctx.rotate(windup * -0.1 + atkPhase * 0.12);
     // Giant leather fiery bat wings
     ctx.fillStyle = mountFill;
     ctx.strokeStyle = mountTrim;
@@ -2213,14 +2418,15 @@ function paintHeroMountBase(
   const isToad = heroId === 'snapfire';
   const isStryder = heroId === 'disruptor';
 
-  // Animated 4 mount legs
+  // Animated 4 mount legs driven by walkPhase & moveSpeed
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink * 0.85;
   const legPositions = [-0.38, -0.22, 0.22, 0.38];
   legPositions.forEach((lx, idx) => {
     const dir = idx < 2 ? -1 : 1;
-    const legLift = idx >= 2 ? -atkPhase * u * 0.16 : 0;
-    const swing = (idx % 2 === 0 ? stride : -stride) * 0.65;
+    const phaseLift = Math.max(0, Math.cos(walkPhase + idx * 1.4)) * moveSpeed * u * 0.08;
+    const legLift = (idx >= 2 ? -atkPhase * u * 0.16 : 0) - phaseLift;
+    const swing = (idx % 2 === 0 ? stride : -stride) * 0.72;
     ctx.fillStyle = idx % 2 === 0 ? mountFill : '#1e293b';
     ctx.beginPath();
     ctx.roundRect(
@@ -2258,17 +2464,16 @@ function paintHeroMountBase(
   ctx.fill();
   ctx.stroke();
 
-  // Mount Neck + Head
+  // Mount Neck + Head (subtle head toss on rareIdle)
+  const headNod = rareIdle * u * 0.07;
   ctx.fillStyle = mountFill;
   ctx.beginPath();
   if (isToad) {
-    // Mortimer bulbous fiery lizard head
-    ctx.ellipse(u * 0.54, -u * 0.04, u * 0.26, u * 0.2, 0.12, 0, Math.PI * 2);
+    ctx.ellipse(u * 0.54, -u * 0.04 - headNod * 0.6, u * 0.26, u * 0.2, 0.12, 0, Math.PI * 2);
   } else {
-    // Neck + Steed / Panther / Stryder head
     ctx.moveTo(u * 0.3, -u * 0.02);
-    ctx.lineTo(u * 0.48, -u * 0.34);
-    ctx.lineTo(u * 0.72, -u * 0.22);
+    ctx.lineTo(u * 0.48, -u * 0.34 - headNod);
+    ctx.lineTo(u * 0.72, -u * 0.22 - headNod);
     ctx.lineTo(u * 0.52, u * 0.08);
     ctx.closePath();
   }
@@ -2279,14 +2484,13 @@ function paintHeroMountBase(
   ctx.fillStyle = mountTrim;
   ctx.beginPath();
   if (isStryder) {
-    // Disruptor's horned Stryder crest
-    ctx.moveTo(u * 0.5, -u * 0.32);
-    ctx.lineTo(u * 0.76, -u * 0.48);
-    ctx.lineTo(u * 0.6, -u * 0.22);
+    ctx.moveTo(u * 0.5, -u * 0.32 - headNod);
+    ctx.lineTo(u * 0.76, -u * 0.48 - headNod);
+    ctx.lineTo(u * 0.6, -u * 0.22 - headNod);
   } else {
-    ctx.moveTo(u * 0.44, -u * 0.32);
-    ctx.lineTo(u * 0.48, -u * 0.48);
-    ctx.lineTo(u * 0.58, -u * 0.3);
+    ctx.moveTo(u * 0.44, -u * 0.32 - headNod);
+    ctx.lineTo(u * 0.48, -u * 0.48 - headNod);
+    ctx.lineTo(u * 0.58, -u * 0.3 - headNod);
   }
   ctx.closePath();
   ctx.fill();
@@ -2295,7 +2499,7 @@ function paintHeroMountBase(
   // Mount glowing eye
   ctx.fillStyle = spec.glowColor;
   ctx.beginPath();
-  ctx.arc(u * (isToad ? 0.6 : 0.58), -u * (isToad ? 0.1 : 0.26), u * 0.045, 0, Math.PI * 2);
+  ctx.arc(u * (isToad ? 0.6 : 0.58), -u * (isToad ? 0.1 : 0.26) - headNod * 0.8, u * 0.045, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
@@ -2311,11 +2515,12 @@ function paintHeroQuadrupedBase(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ): number {
-  const { u, ink, timeSec, atkPhase, ultCast } = p;
+  const { u, ink, atkPhase, ultCast, windup, walkPhase, moveSpeed, rareIdle } = p;
   const bodyColor = spec.mountColor ?? spec.primary;
   const trimColor = spec.mountAccent ?? spec.secondary;
-  const rear = -atkPhase * 0.16 - ultCast * 0.2;
-  const trot = Math.sin(timeSec * 6) * u * 0.08 + atkPhase * u * 0.1;
+  const rear = -atkPhase * 0.16 - ultCast * 0.2 + windup * 0.14;
+  const trot = Math.sin(walkPhase) * u * 0.11 * moveSpeed + atkPhase * u * 0.09;
+  const stomp = rareIdle * u * 0.08;
 
   ctx.save();
   ctx.translate(0, u * 0.28);
@@ -2324,8 +2529,9 @@ function paintHeroQuadrupedBase(
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink * 0.85;
   [-0.4, -0.22, 0.2, 0.38].forEach((lx, idx) => {
-    const legLift = idx >= 2 ? -atkPhase * u * 0.16 : 0;
-    const shift = (idx % 2 === 0 ? trot : -trot) * 0.7;
+    const phaseLift = Math.max(0, Math.cos(walkPhase + idx * 1.5)) * moveSpeed * u * 0.075;
+    const legLift = (idx >= 2 ? -atkPhase * u * 0.16 : 0) - phaseLift - (idx === 3 ? stomp : 0);
+    const shift = (idx % 2 === 0 ? trot : -trot) * 0.72;
     ctx.fillStyle = idx % 2 === 0 ? bodyColor : '#1e293b';
     ctx.beginPath();
     ctx.roundRect(u * lx + shift - u * 0.065, u * 0.08 + legLift, u * 0.13, u * 0.38, u * 0.05);
@@ -2338,7 +2544,7 @@ function paintHeroQuadrupedBase(
   ctx.lineWidth = Math.max(1.8, u * 0.09);
   ctx.beginPath();
   ctx.moveTo(-u * 0.46, u * 0.02);
-  ctx.quadraticCurveTo(-u * 0.74, -u * 0.08, -u * 0.66, u * 0.18);
+  ctx.quadraticCurveTo(-u * 0.74, -u * 0.08 - stomp, -u * 0.66, u * 0.18);
   ctx.stroke();
 
   // Quadruped body barrel
@@ -2350,7 +2556,6 @@ function paintHeroQuadrupedBase(
   ctx.fill();
   ctx.stroke();
 
-  // Fawn spots (Enchantress) or Magno-horn plates (Magnus / Underlord / Centaur)
   if (heroId === 'enchantress') {
     ctx.fillStyle = trimColor;
     for (const [sx, sy] of [[-0.24, 0.04], [-0.1, 0.12], [-0.3, 0.14]]) {
@@ -2379,25 +2584,26 @@ function paintHeroArachnidBody(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ): number {
-  const { u, ink, timeSec, atkPhase, ultCast } = p;
+  const { u, ink, timeSec, atkPhase, ultCast, windup, walkPhase, moveSpeed, rareIdle } = p;
   const carapace = spec.mountColor ?? spec.primary;
   const accent = spec.mountAccent ?? spec.secondary;
-  const lunge = atkPhase * u * 0.12;
+  const lunge = atkPhase * u * 0.13 - windup * u * 0.08;
 
   ctx.save();
   ctx.translate(lunge, u * 0.24);
 
-  // Scuttling articulated spider/insect legs (3 pairs)
-  ctx.strokeStyle = carapace;
-  ctx.lineWidth = Math.max(2.2, u * 0.095);
+  // Scuttling articulated spider/insect legs (3 pairs) synced to walkPhase + idle twitch
   for (let i = 0; i < 3; i++) {
-    const wave = Math.sin(timeSec * 8 + i * 2.1 + atkPhase * 3) * u * 0.09;
+    const wave =
+      (Math.sin(walkPhase * 1.4 + i * 2.1) * moveSpeed * u * 0.12) +
+      Math.sin(timeSec * 4.5 + i * 2.1 + atkPhase * 3) * u * 0.04 +
+      (i === 2 ? -rareIdle * u * 0.08 : 0);
     const baseX = (i - 1) * u * 0.22;
     for (const side of [-1, 1]) {
       const kneeX = baseX + side * u * (0.48 + (i === 1 ? 0.12 : 0));
       const kneeY = -u * 0.12 + wave * side;
       const footX = kneeX + side * u * 0.26;
-      const footY = u * 0.44 + (i === 2 ? -atkPhase * u * 0.12 : 0);
+      const footY = u * 0.44 + (i === 2 ? -atkPhase * u * 0.12 - windup * u * 0.08 : 0);
 
       ctx.strokeStyle = '#090d14';
       ctx.lineWidth = Math.max(3, u * 0.13);
@@ -2419,12 +2625,12 @@ function paintHeroArachnidBody(
 
   // Posterior abdomen / Sand King scorpion stinger tail
   if (heroId === 'sand_king') {
-    const stingSwing = atkPhase * 0.35 + ultCast * 0.4;
+    const stingSwing = atkPhase * 0.35 + ultCast * 0.4 - windup * 0.28;
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = Math.max(4, u * 0.2);
     ctx.beginPath();
     ctx.moveTo(-u * 0.25, u * 0.04);
-    ctx.quadraticCurveTo(-u * 0.72, -u * 0.36, -u * 0.32 + stingSwing * u * 0.5, -u * 0.78);
+    ctx.quadraticCurveTo(-u * 0.72, -u * 0.36 - windup * u * 0.12, -u * 0.32 + stingSwing * u * 0.5, -u * 0.78);
     ctx.stroke();
     ctx.strokeStyle = accent;
     ctx.lineWidth = Math.max(2.4, u * 0.12);
@@ -2432,10 +2638,9 @@ function paintHeroArachnidBody(
 
     ctx.fillStyle = spec.glowColor;
     ctx.beginPath();
-    ctx.arc(-u * 0.3 + stingSwing * u * 0.5, -u * 0.8, u * 0.1, 0, Math.PI * 2);
+    ctx.arc(-u * 0.3 + stingSwing * u * 0.5, -u * 0.8, u * (0.1 + windup * 0.03), 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Bulging arachnid abdomen / carapace sac
     ctx.fillStyle = carapace;
     ctx.strokeStyle = accent;
     ctx.lineWidth = ink * 0.9;
@@ -2467,12 +2672,13 @@ function paintHeroSerpentLower(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ) {
-  const { u, ink, timeSec, bob, atkPhase } = p;
+  const { u, ink, timeSec, bob, atkPhase, windup, walkPhase, moveSpeed } = p;
   const tailFill = spec.mountColor ?? spec.primary;
   const scaleAccent = spec.mountAccent ?? spec.secondary;
-  const slither = Math.sin(timeSec * 4.8 + atkPhase * 2.5) * u * 0.14;
+  const slither =
+    Math.sin(timeSec * (4.4 + moveSpeed * 3) + walkPhase * 0.8 + atkPhase * 2.5) * u * (0.12 + moveSpeed * 0.06) -
+    windup * u * 0.12;
 
-  // Slithering coiled tail segments
   ctx.fillStyle = tailFill;
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink;
@@ -2485,7 +2691,6 @@ function paintHeroSerpentLower(
   ctx.fill();
   ctx.stroke();
 
-  // Shimmering scale stripe along serpent tail
   ctx.strokeStyle = scaleAccent;
   ctx.lineWidth = Math.max(1.3, u * 0.055);
   ctx.beginPath();
@@ -2493,7 +2698,6 @@ function paintHeroSerpentLower(
   ctx.quadraticCurveTo(-u * 0.3 + slither * 0.7, u * 0.66, u * 0.28 + slither * 0.3, u * 0.62);
   ctx.stroke();
 
-  // Naga Siren / Slardar splayed tail fin at tip
   if (heroId === 'naga_siren' || heroId === 'slardar') {
     ctx.fillStyle = scaleAccent;
     ctx.strokeStyle = '#090d14';
@@ -2517,13 +2721,14 @@ function paintHeroFlyingRig(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ) {
-  const { u, ink, timeSec, recoil, atkPhase, ultCast, localAim } = p;
-  const hover = Math.sin(timeSec * 4.5) * u * 0.08 - u * 0.14;
+  const { u, ink, timeSec, recoil, atkPhase, ultCast, localAim, windup, moveSpeed } = p;
+  const hover = Math.sin(timeSec * 4.5) * u * 0.08 - u * 0.14 - windup * u * 0.06;
   const scaleFill = spec.mountColor ?? spec.primary;
   const accent = spec.mountAccent ?? spec.secondary;
 
   ctx.save();
   ctx.translate(0, hover);
+  ctx.rotate(moveSpeed * 0.06 - windup * 0.1 + atkPhase * 0.08);
 
   // Sweeping dragon/avian tail beneath hovering body
   ctx.strokeStyle = '#090d14';
@@ -2540,7 +2745,7 @@ function paintHeroFlyingRig(
   paintHeroWings(ctx, p, scaleFill, accent, 1.15);
 
   if (heroId === 'jakiro') {
-    // Jakiro: Twin-headed Ice & Fire dragon body + dual breath cones on attack!
+    const inhaleX = -windup * u * 0.1;
     ctx.fillStyle = '#1e3a8a';
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = ink;
@@ -2549,10 +2754,9 @@ function paintHeroFlyingRig(
     ctx.fill();
     ctx.stroke();
 
-    // Ice Neck & Head (left/upper) + Fire Neck & Head (right)
     const heads = [
-      { dx: -u * 0.22, dy: -u * 0.42, fill: '#38bdf8', eye: '#e0f2fe', breath: 'rgba(125, 211, 252, 0.7)' },
-      { dx: u * 0.22, dy: -u * 0.38, fill: '#ea580c', eye: '#fef08a', breath: 'rgba(251, 146, 60, 0.7)' },
+      { dx: -u * 0.22 + inhaleX, dy: -u * 0.42, fill: '#38bdf8', eye: '#e0f2fe', breath: 'rgba(125, 211, 252, 0.7)' },
+      { dx: u * 0.22 + inhaleX, dy: -u * 0.38, fill: '#ea580c', eye: '#fef08a', breath: 'rgba(251, 146, 60, 0.7)' },
     ];
     for (const h of heads) {
       ctx.strokeStyle = h.fill;
@@ -2575,7 +2779,6 @@ function paintHeroFlyingRig(
       ctx.arc(h.dx + u * 0.12, h.dy - u * 0.03, u * 0.045, 0, Math.PI * 2);
       ctx.fill();
 
-      // Dual Frost + Flame Breath Cone on strike / Macropyre Ult!
       if (recoil > 0.2 || ultCast > 0) {
         const bLen = u * (0.65 + (ultCast + recoil) * 0.45);
         ctx.save();
@@ -2604,15 +2807,13 @@ function paintHeroFlyingRig(
   ctx.fill();
   ctx.stroke();
 
-  // Glowing arcane/solar chest core
   ctx.fillStyle = spec.glowColor;
   ctx.beginPath();
-  ctx.arc(0, u * 0.12, u * (0.14 + atkPhase * 0.05), 0, Math.PI * 2);
+  ctx.arc(0, u * 0.12, u * (0.14 + atkPhase * 0.05 + windup * 0.05), 0, Math.PI * 2);
   ctx.fill();
 
-  // Head + Crest/Beak/Horns
   ctx.save();
-  ctx.translate(0, -u * 0.36);
+  ctx.translate(-windup * u * 0.06, -u * 0.36);
   ctx.fillStyle = spec.skin;
   ctx.strokeStyle = '#090d14';
   ctx.beginPath();
@@ -2621,7 +2822,6 @@ function paintHeroFlyingRig(
   ctx.stroke();
 
   if (heroId === 'phoenix') {
-    // Solar fire crest & golden beak
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
     ctx.moveTo(u * 0.12, -u * 0.04);
@@ -2631,7 +2831,6 @@ function paintHeroFlyingRig(
     ctx.fill();
     ctx.stroke();
   } else {
-    // Wyvern / OD / Visage / Puck horns/crest
     ctx.fillStyle = accent;
     for (const side of [-1, 1]) {
       ctx.beginPath();
@@ -2663,7 +2862,7 @@ function paintHeroMechRig(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ) {
-  const { u, ink, timeSec, bob, recoil, localAim, atkPhase, ultCast } = p;
+  const { u, ink, timeSec, bob, recoil, localAim, atkPhase, ultCast, windup, walkPhase, moveSpeed, rareIdle } = p;
   const chassis = spec.mountColor ?? spec.primary;
   const trim = spec.mountAccent ?? spec.secondary;
 
@@ -2671,8 +2870,8 @@ function paintHeroMechRig(
     const hover = Math.sin(timeSec * 5) * u * 0.06 - u * 0.12;
     ctx.save();
     ctx.translate(0, hover);
+    ctx.rotate(moveSpeed * 0.08 - windup * 0.08 + recoil * 0.06);
 
-    // Spinning dual helicopter propeller blades overhead!
     const bladeSpan = Math.max(0.18, Math.abs(Math.cos(timeSec * 22))) * u * 0.88;
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = Math.max(2.2, u * 0.085);
@@ -2687,7 +2886,6 @@ function paintHeroMechRig(
     ctx.lineTo(0, -u * 0.72);
     ctx.stroke();
 
-    // Brass-red gyro-plane fuselage
     ctx.fillStyle = chassis;
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = ink;
@@ -2696,7 +2894,6 @@ function paintHeroMechRig(
     ctx.fill();
     ctx.stroke();
 
-    // Pilot Aurel in open cockpit wearing glowing blue goggles
     ctx.fillStyle = spec.skin;
     ctx.beginPath();
     ctx.arc(u * 0.04, -u * 0.2, u * 0.22, 0, Math.PI * 2);
@@ -2710,13 +2907,12 @@ function paintHeroMechRig(
       ctx.stroke();
     }
 
-    // Dual Flak/Gatling wing cannon + muzzle flash
     ctx.save();
     ctx.translate(u * 0.34, u * 0.14);
     ctx.rotate(localAim * 0.7);
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.roundRect(0, -u * 0.08, u * 0.58 - recoil * u * 0.08, u * 0.16, u * 0.04);
+    ctx.roundRect(-windup * u * 0.05, -u * 0.08, u * 0.58 - recoil * u * 0.08, u * 0.16, u * 0.04);
     ctx.fill();
     ctx.stroke();
     if (recoil > 0.25) {
@@ -2732,8 +2928,7 @@ function paintHeroMechRig(
   }
 
   if (heroId === 'techies') {
-    const roll = Math.sin(timeSec * 4) * u * 0.04;
-    // Wheeled TNT powder cart
+    const roll = Math.sin(walkPhase) * u * 0.05 * moveSpeed + Math.sin(timeSec * 3.5) * u * 0.02;
     ctx.fillStyle = chassis;
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = ink;
@@ -2742,23 +2937,21 @@ function paintHeroMechRig(
     ctx.fill();
     ctx.stroke();
 
-    // Squee & Spleen peaking out of cart + fizzing lit bomb fuse!
     for (const gx of [-0.18, 0.16]) {
       ctx.fillStyle = spec.skin;
       ctx.beginPath();
-      ctx.arc(u * gx, -u * 0.1 + bob, u * 0.19, 0, Math.PI * 2);
+      ctx.arc(u * gx, -u * 0.1 + bob - rareIdle * u * 0.06, u * 0.19, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(u * gx + u * 0.04, -u * 0.12 + bob, u * 0.055, 0, Math.PI * 2);
+      ctx.arc(u * gx + u * 0.04, -u * 0.12 + bob - rareIdle * u * 0.06, u * 0.055, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Lit bomb barrel cannon aiming toward creeps
     ctx.save();
     ctx.translate(u * 0.32, u * 0.12 + bob);
-    ctx.rotate(localAim * 0.6 - recoil * 0.18);
+    ctx.rotate(localAim * 0.6 - recoil * 0.18 - windup * 0.14);
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
     ctx.roundRect(0, -u * 0.12, u * 0.52, u * 0.24, u * 0.06);
@@ -2766,11 +2959,10 @@ function paintHeroMechRig(
     ctx.stroke();
     ctx.fillStyle = '#f97316';
     ctx.beginPath();
-    ctx.arc(u * 0.14, -u * 0.2, u * (0.08 + Math.sin(timeSec * 16) * 0.03), 0, Math.PI * 2);
+    ctx.arc(u * 0.14, -u * 0.2, u * (0.08 + windup * 0.04 + Math.sin(timeSec * 16) * 0.03), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Spoked wooden cart wheels
     for (const wx of [-0.3, 0.3]) {
       ctx.fillStyle = '#451a03';
       ctx.strokeStyle = '#fbbf24';
@@ -2786,7 +2978,6 @@ function paintHeroMechRig(
   // Articulated Mech Walker legs for Timbersaw, Tinker, Clockwerk
   drawHeroStanceLegs(ctx, p, '#334155', trim, '#94a3b8', { stance: 'wide' });
 
-  // Heavy Mech Chassis / Exo-Harness
   ctx.fillStyle = chassis;
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink;
@@ -2796,22 +2987,20 @@ function paintHeroMechRig(
   ctx.stroke();
 
   if (heroId === 'tinker') {
-    // Twin shoulder-mounted Heat-Seeking Missile pods!
     for (const side of [-1, 1]) {
       ctx.fillStyle = '#334155';
       ctx.strokeStyle = trim;
       ctx.lineWidth = ink * 0.8;
       ctx.beginPath();
-      ctx.roundRect(side * u * 0.42 - u * 0.12, -u * 0.56 + bob, u * 0.24, u * 0.34, u * 0.05);
+      ctx.roundRect(side * u * 0.42 - u * 0.12, -u * 0.56 + bob - windup * u * 0.05, u * 0.24, u * 0.34, u * 0.05);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(side * u * 0.42, -u * 0.44 + bob, u * 0.055, 0, Math.PI * 2);
+      ctx.arc(side * u * 0.42, -u * 0.44 + bob - windup * u * 0.05, u * 0.055, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (heroId === 'timbersaw') {
-    // Armored roll-cage bars around Rizzrack
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = Math.max(1.8, u * 0.075);
     ctx.beginPath();
@@ -2819,7 +3008,6 @@ function paintHeroMechRig(
     ctx.stroke();
   }
 
-  // Keen Pilot / Clockwerk Automaton Helm Head
   ctx.save();
   ctx.translate(0, -u * 0.42 + bob);
   ctx.fillStyle = heroId === 'clockwerk' ? chassis : spec.skin;
@@ -2830,7 +3018,6 @@ function paintHeroMechRig(
   ctx.fill();
   ctx.stroke();
 
-  // Glowing Keen visor/goggles
   ctx.fillStyle = heroId === 'clockwerk' ? '#f59e0b' : '#38bdf8';
   for (const gx of [-0.08, 0.1]) {
     ctx.beginPath();
@@ -2840,12 +3027,25 @@ function paintHeroMechRig(
   }
   ctx.restore();
 
-  // Mech Weapon Arm: Spinning Sawblade (Timbersaw), Laser Rifle (Tinker), Extending Hookshot (Clockwerk)
+  // Left articulated mech arm
+  drawArticulatedArm(
+    ctx,
+    -u * 0.34,
+    -u * 0.02 + bob,
+    -u * 0.54,
+    u * 0.22 + bob - rareIdle * u * 0.22,
+    u * 0.14,
+    chassis,
+    trim,
+    ink,
+  );
+
+  // Mech Weapon Arm
   ctx.save();
   ctx.translate(u * 0.36, u * 0.04 + bob);
-  ctx.rotate(localAim * 0.75 + atkPhase * 0.25);
+  ctx.rotate(localAim * 0.75 - windup * 0.45 + atkPhase * 0.28);
   if (heroId === 'timbersaw') {
-    const sawR = u * (0.3 + ultCast * 0.08);
+    const sawR = u * (0.3 + ultCast * 0.08 + windup * 0.04);
     ctx.fillStyle = '#cbd5e1';
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = ink * 0.85;
@@ -2856,14 +3056,14 @@ function paintHeroMechRig(
     ctx.strokeStyle = '#f97316';
     ctx.lineWidth = Math.max(1.4, u * 0.06);
     for (let k = 0; k < 4; k++) {
-      const a = timeSec * 16 + (k * Math.PI) / 2;
+      const a = timeSec * (16 + windup * 14) + (k * Math.PI) / 2;
       ctx.beginPath();
       ctx.moveTo(u * 0.32 - Math.cos(a) * sawR * 0.85, -Math.sin(a) * sawR * 0.85);
       ctx.lineTo(u * 0.32 + Math.cos(a) * sawR * 0.85, Math.sin(a) * sawR * 0.85);
       ctx.stroke();
     }
   } else if (heroId === 'clockwerk') {
-    const ext = recoil * u * 0.42;
+    const ext = recoil * u * 0.42 - windup * u * 0.1;
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = Math.max(1.8, u * 0.085);
     ctx.beginPath();
@@ -2879,7 +3079,6 @@ function paintHeroMechRig(
     ctx.fill();
     ctx.stroke();
   } else {
-    // Tinker laser servo-cannon
     ctx.fillStyle = '#334155';
     ctx.beginPath();
     ctx.roundRect(0, -u * 0.08, u * 0.66, u * 0.16, u * 0.04);
@@ -2887,7 +3086,7 @@ function paintHeroMechRig(
     ctx.stroke();
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
-    ctx.arc(u * 0.68, 0, u * (0.09 + recoil * 0.08), 0, Math.PI * 2);
+    ctx.arc(u * 0.68, 0, u * (0.09 + windup * 0.06 + recoil * 0.08), 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -2901,7 +3100,7 @@ function paintHeroDoubleOgre(
   p: PaintContext,
   spec: HeroVisualSpec,
 ) {
-  const { u, ink, bob, recoil, localAim, swingDir, ultActive, atkPhase } = p;
+  const { u, ink, bob, recoil, localAim, swingDir, ultActive, atkPhase, windup, rareIdle } = p;
   const ogreSkin = ultActive ? '#dc2626' : '#d97706';
 
   drawHeroStanceLegs(ctx, p, '#78350f', spec.secondary, '#a16207', { stance: 'wide' });
@@ -2924,7 +3123,7 @@ function paintHeroDoubleOgre(
   ctx.fill();
   ctx.stroke();
 
-  // Ogre head (lower front)
+  // Ogre head
   ctx.fillStyle = ogreSkin;
   ctx.beginPath();
   ctx.arc(u * 0.06, -u * 0.26 + bob, u * 0.24, 0, Math.PI * 2);
@@ -2937,7 +3136,8 @@ function paintHeroDoubleOgre(
 
   // Razzil Darkbrew Goblin perched high on Ogre's shoulders wearing golden alchemy goggles!
   ctx.save();
-  ctx.translate(-u * 0.06, -u * 0.6 + bob);
+  ctx.translate(-u * 0.06, -u * 0.6 + bob - rareIdle * u * 0.05);
+  ctx.rotate(rareIdle * Math.sin(rareIdle * Math.PI * 2) * 0.15);
   ctx.fillStyle = '#a855f7';
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink * 0.8;
@@ -2946,7 +3146,6 @@ function paintHeroDoubleOgre(
   ctx.fill();
   ctx.stroke();
 
-  // Pointed goblin ears
   for (const side of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(side * u * 0.16, -u * 0.02);
@@ -2957,7 +3156,6 @@ function paintHeroDoubleOgre(
     ctx.stroke();
   }
 
-  // Bright yellow glowing alchemy goggles
   ctx.fillStyle = '#facc15';
   for (const gx of [-0.07, 0.09]) {
     ctx.beginPath();
@@ -2967,18 +3165,729 @@ function paintHeroDoubleOgre(
   }
   ctx.restore();
 
-  // Heavy swinging Ogre fists / club strikes
+  // Left hand holding bubbling potion flask
+  drawArticulatedArm(
+    ctx,
+    -u * 0.36,
+    -u * 0.02 + bob,
+    -u * 0.56,
+    u * 0.2 + bob - rareIdle * u * 0.24,
+    u * 0.16,
+    ogreSkin,
+    '#b45309',
+    ink,
+  );
+  ctx.fillStyle = '#4ade80';
+  ctx.strokeStyle = '#090d14';
+  ctx.lineWidth = ink * 0.7;
+  ctx.beginPath();
+  ctx.arc(-u * 0.58, u * 0.14 + bob - rareIdle * u * 0.24, u * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Heavy swinging Ogre fist / club strikes
   ctx.save();
   ctx.translate(u * 0.36, u * 0.04 + bob);
-  ctx.rotate(localAim * 0.5 + swingDir * (-0.75 + (1 - recoil) * 1.6) + atkPhase * 0.2);
+  ctx.rotate(localAim * 0.5 + swingDir * (-windup * 0.9 - 0.55 + (1 - recoil) * 1.65) + atkPhase * 0.2);
   ctx.fillStyle = ogreSkin;
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink * 0.9;
   ctx.beginPath();
-  ctx.roundRect(0, -u * 0.13, u * 0.52, u * 0.26, u * 0.09);
+  ctx.roundRect(0, -u * 0.13, u * 0.54, u * 0.26, u * 0.09);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
+}
+
+/**
+ * Iconic bespoke Dota 2 hero sub-painters for beloved roster legends:
+ * Pudge, Axe, Shadow Fiend, Anti-Mage, Faceless Void, Tidehunter, Tiny, Wraith King, Rubick.
+ * Returns true if rendered. Strictly fakeCtx-safe!
+ */
+function paintSpecialRosterHero(
+  ctx: CanvasRenderingContext2D,
+  p: PaintContext,
+  heroId: ExtraHeroId,
+): boolean {
+  const {
+    u,
+    ink,
+    bob,
+    timeSec,
+    localAim,
+    recoil,
+    windup,
+    rareIdle,
+    atkPhase,
+    swingDir,
+    ultCast,
+    ultActive,
+    level,
+    activeTarget,
+  } = p;
+
+  if (heroId === 'shadow_fiend') {
+    const hover = -u * 0.12 + bob * 1.2 - ultCast * u * 0.14;
+    const soulPulse = 1 + Math.sin(timeSec * 6.5) * 0.08 + windup * 0.15 + ultCast * 0.28;
+
+    // Swirling Necromastery souls / Requiem flare
+    if (ultCast > 0.05 || ultActive) {
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+      ctx.lineWidth = Math.max(1.8, u * 0.08);
+      ctx.beginPath();
+      ctx.arc(0, hover, u * (0.68 + ultCast * 0.55), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let s = 0; s < 3; s++) {
+      const ang = timeSec * (3.2 + windup * 2) + (s * Math.PI * 2) / 3;
+      ctx.fillStyle = s % 2 === 0 ? '#ef4444' : '#f97316';
+      ctx.beginPath();
+      ctx.arc(Math.cos(ang) * u * 0.72, hover + Math.sin(ang) * u * 0.34, u * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dissolving obsidian shadow smoke skirt (no legs)
+    ctx.fillStyle = '#090d14';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = ink * 0.75;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.34, u * 0.1 + hover);
+    ctx.quadraticCurveTo(-u * 0.45, u * 0.55, -u * 0.12, u * 0.78);
+    ctx.quadraticCurveTo(0, u * 0.62, u * 0.16, u * 0.8);
+    ctx.quadraticCurveTo(u * 0.42, u * 0.52, u * 0.32, u * 0.1 + hover);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Jagged crimson winged shoulder spires flaring on windup/ult
+    const wingFlare = 1 + windup * 0.25 + ultCast * 0.35 + rareIdle * 0.18;
+    ctx.fillStyle = '#7f1d1d';
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = ink * 0.8;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * u * 0.18, -u * 0.12 + hover);
+      ctx.lineTo(side * u * 0.86 * wingFlare, -u * 0.52 * wingFlare + hover);
+      ctx.lineTo(side * u * 0.56 * wingFlare, -u * 0.08 + hover);
+      ctx.lineTo(side * u * 0.72 * wingFlare, u * 0.08 + hover);
+      ctx.lineTo(side * u * 0.24, u * 0.1 + hover);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Ribbed demon chest & glowing soul furnace
+    ctx.fillStyle = '#111827';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.38, -u * 0.22 + hover);
+    ctx.lineTo(u * 0.38, -u * 0.22 + hover);
+    ctx.lineTo(u * 0.22, u * 0.28 + hover);
+    ctx.lineTo(-u * 0.22, u * 0.28 + hover);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(0, u * 0.02 + hover, u * 0.14 * soulPulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Articulated clawed shadow arms reaching forward on Shadowraze / attack
+    const reach = atkPhase * u * 0.22 - windup * u * 0.14;
+    drawArticulatedArm(ctx, -u * 0.3, -u * 0.06 + hover, -u * 0.56 - windup * u * 0.12, u * 0.16 + hover - ultCast * u * 0.4, u * 0.13, '#1f2937', '#ef4444', ink);
+    drawArticulatedArm(ctx, u * 0.3, -u * 0.06 + hover, u * 0.62 + reach, u * 0.1 + hover - ultCast * u * 0.4, u * 0.13, '#1f2937', '#ef4444', ink);
+
+    // Swept-back horned Nevermore skull
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = ink * 0.85;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * u * 0.14, -u * 0.48 + hover);
+      ctx.quadraticCurveTo(side * u * 0.44, -u * 0.78 + hover, side * u * 0.3, -u * 0.92 + hover);
+      ctx.quadraticCurveTo(side * u * 0.22, -u * 0.64 + hover, side * u * 0.06, -u * 0.52 + hover);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#090d14';
+    ctx.strokeStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.44 + hover, u * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fca5a5';
+    for (const ex of [-0.08, 0.1]) {
+      ctx.beginPath();
+      ctx.arc(u * ex, -u * 0.44 + hover, u * 0.048, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return true;
+  }
+
+  if (heroId === 'pudge') {
+    const bellySwell = 1 + (level - 1) * 0.05;
+    if (ultActive || ultCast > 0) {
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
+      ctx.beginPath();
+      ctx.arc(0, u * 0.08 + bob, u * (0.85 + Math.sin(timeSec * 10) * 0.06), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawHeroStanceLegs(ctx, p, '#3f2e26', '#7f1d1d', '#57534e', { stance: 'wide' });
+
+    // Hulking stitched butcher belly & bloodied apron
+    ctx.save();
+    ctx.scale(bellySwell, 1);
+    ctx.fillStyle = '#a38974';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.ellipse(0, u * 0.12 + bob, u * 0.48, u * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.24, u * 0.02 + bob, u * 0.48, u * 0.42, u * 0.08);
+    ctx.fill();
+    ctx.stroke();
+
+    // Diagonal stitch scar
+    ctx.strokeStyle = '#450a0a';
+    ctx.lineWidth = Math.max(1.5, u * 0.06);
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.3, -u * 0.08 + bob);
+    ctx.lineTo(u * 0.28, u * 0.28 + bob);
+    ctx.stroke();
+    ctx.restore();
+
+    // Stitched head + greasy mohawk tuft + glowing yellow eyes
+    ctx.fillStyle = '#a38974';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.38 + bob, u * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.1, -u * 0.6 + bob);
+    ctx.lineTo(0, -u * 0.78 + bob);
+    ctx.lineTo(u * 0.1, -u * 0.6 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    for (const ex of [-0.08, 0.1]) {
+      ctx.beginPath();
+      ctx.arc(u * ex, -u * 0.4 + bob, u * 0.045, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Left arm with serrated Chopper Cleaver
+    drawArticulatedArm(ctx, -u * 0.36, -u * 0.02 + bob, -u * 0.56, u * 0.2 + bob - rareIdle * u * 0.2, u * 0.15, '#8c725e', '#a38974', ink);
+    ctx.save();
+    ctx.translate(-u * 0.56, u * 0.2 + bob - rareIdle * u * 0.2);
+    ctx.rotate(-0.4 + atkPhase * 0.4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink * 0.8;
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.18, -u * 0.36, u * 0.2, u * 0.42, u * 0.04);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Right arm coiling & hurling heavy Meat Hook!
+    const hookReach = recoil * u * 0.45 - windup * u * 0.22;
+    drawArticulatedArm(ctx, u * 0.36, -u * 0.02 + bob, u * 0.5 + hookReach * 0.3, u * 0.1 + bob, u * 0.15, '#8c725e', '#a38974', ink);
+    ctx.save();
+    ctx.translate(u * 0.5 + hookReach * 0.3, u * 0.1 + bob);
+    ctx.rotate(localAim + windup * -0.5 + recoil * 0.35);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = Math.max(1.6, u * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(u * 0.32 + hookReach * 0.5, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = Math.max(2.4, u * 0.1);
+    ctx.beginPath();
+    ctx.arc(u * 0.42 + hookReach * 0.5, -u * 0.1, u * 0.2, Math.PI * 0.65, Math.PI * 2.15);
+    ctx.stroke();
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'axe') {
+    const lean = atkPhase * 0.2 * swingDir - windup * 0.22 * swingDir;
+    drawHeroStanceLegs(ctx, p, '#7f1d1d', '#94a3b8', '#475569', { stance: 'wide' });
+
+    ctx.save();
+    ctx.rotate(lean);
+
+    // Broad crimson Oglodi chest + steel shoulder armor
+    ctx.fillStyle = '#b91c1c';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.42, -u * 0.2 + bob);
+    ctx.lineTo(u * 0.42, -u * 0.2 + bob);
+    ctx.lineTo(u * 0.3, u * 0.42 + bob);
+    ctx.lineTo(-u * 0.3, u * 0.42 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(-u * 0.42, -u * 0.12 + bob, u * 0.2, u * 0.15, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Oglodi jaw, tusks & black topknot
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.42 + bob, u * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#090d14';
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.08, -u * 0.64 + bob);
+    ctx.lineTo(0, -u * 0.84 + bob);
+    ctx.lineTo(u * 0.08, -u * 0.64 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fef9c3';
+    for (const tx of [-0.07, 0.11]) {
+      ctx.beginPath();
+      ctx.moveTo(u * (tx - 0.03), -u * 0.24 + bob);
+      ctx.lineTo(u * tx, -u * 0.36 + bob);
+      ctx.lineTo(u * (tx + 0.03), -u * 0.24 + bob);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fef08a';
+    for (const ex of [-0.07, 0.1]) {
+      ctx.beginPath();
+      ctx.arc(u * ex, -u * 0.42 + bob, u * 0.042, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Left brace arm + massive twin-blade Battleaxe whipping on strike / Counter Helix / Culling Blade
+    drawArticulatedArm(ctx, -u * 0.36, -u * 0.06 + bob, -u * 0.48, u * 0.2 + bob, u * 0.15, '#b91c1c', '#dc2626', ink);
+    const axeRot =
+      localAim * 0.45 +
+      (ultCast > 0 ? ultCast * Math.PI * 3.5 : swingDir * (-windup * 1.15 - 0.4 + (1 - recoil) * 1.9)) +
+      rareIdle * 0.35;
+    if (recoil > 0.18 || ultCast > 0.1) {
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.8)';
+      ctx.lineWidth = Math.max(2, u * 0.1);
+      ctx.beginPath();
+      ctx.arc(0, u * 0.04 + bob, u * 0.96, localAim - 1.1, localAim + 1.1);
+      ctx.stroke();
+    }
+    drawArticulatedArm(ctx, u * 0.36, -u * 0.06 + bob, u * 0.32 + Math.cos(axeRot) * u * 0.22, u * 0.04 + bob + Math.sin(axeRot) * u * 0.22, u * 0.15, '#b91c1c', '#dc2626', ink);
+
+    ctx.save();
+    ctx.translate(u * 0.32 + Math.cos(axeRot) * u * 0.22, u * 0.04 + bob + Math.sin(axeRot) * u * 0.22);
+    ctx.rotate(axeRot);
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.04, -u * 0.64, u * 0.09, u * 1.0, u * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, -u * 0.62);
+      ctx.quadraticCurveTo(side * u * 0.46, -u * 0.68, side * u * 0.42, -u * 0.22);
+      ctx.lineTo(0, -u * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'anti_mage') {
+    const lean = atkPhase * 0.16 - windup * 0.14;
+    drawHeroStanceLegs(ctx, p, '#1e1b4b', '#eab308', '#7c3aed', { stance: 'crouch' });
+
+    ctx.save();
+    ctx.rotate(lean);
+
+    // Muscular violet torso + gold sash
+    ctx.fillStyle = '#7e22ce';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.34, -u * 0.18 + bob);
+    ctx.lineTo(u * 0.34, -u * 0.18 + bob);
+    ctx.lineTo(u * 0.24, u * 0.4 + bob);
+    ctx.lineTo(-u * 0.24, u * 0.4 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.26, u * 0.2 + bob, u * 0.52, u * 0.12, u * 0.04);
+    ctx.fill();
+    ctx.stroke();
+
+    // Masked monk head + high dark topknot
+    ctx.fillStyle = '#c084fc';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.4 + bob, u * 0.23, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1e1b4b';
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.08, -u * 0.62 + bob);
+    ctx.lineTo(-u * 0.18, -u * 0.88 + bob);
+    ctx.lineTo(u * 0.06, -u * 0.62 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#3b0764';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.36 + bob, u * 0.21, 0.15, Math.PI - 0.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f0abfc';
+    for (const ex of [-0.07, 0.1]) {
+      ctx.beginPath();
+      ctx.arc(u * ex, -u * 0.41 + bob, u * 0.042, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dual crescent Magebreaker Glaives in BOTH hands!
+    const dualBlades = [
+      { sx: -0.32, hx: -0.46 - windup * 0.12, hy: 0.1 + bob, ang: -0.9 - windup * 0.6 + recoil * 1.4 },
+      { sx: 0.32, hx: 0.48 + atkPhase * 0.16 - windup * 0.1, hy: 0.08 + bob, ang: localAim + swingDir * (-windup * 0.9 - 0.3 + (1 - recoil) * 1.6) },
+    ];
+    for (const db of dualBlades) {
+      drawArticulatedArm(ctx, u * db.sx, -u * 0.06 + bob, u * db.hx, db.hy, u * 0.12, '#7e22ce', '#eab308', ink);
+      ctx.save();
+      ctx.translate(u * db.hx, db.hy);
+      ctx.rotate(db.ang);
+      ctx.fillStyle = '#c084fc';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = ink * 0.8;
+      ctx.beginPath();
+      ctx.arc(u * 0.14, 0, u * 0.36, -Math.PI * 0.48, Math.PI * 0.48);
+      ctx.quadraticCurveTo(u * 0.32, 0, u * 0.14, -u * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'faceless_void') {
+    if (ultActive || ultCast > 0) {
+      ctx.fillStyle = 'rgba(124, 58, 237, 0.22)';
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = Math.max(1.6, u * 0.06);
+      ctx.beginPath();
+      ctx.arc(0, 0, u * (0.98 + Math.sin(timeSec * 8) * 0.05), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    drawHeroStanceLegs(ctx, p, '#312e81', '#a855f7', '#6d28d9', { stance: 'crouch' });
+
+    ctx.fillStyle = '#4c1d95';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.34, -u * 0.18 + bob);
+    ctx.lineTo(u * 0.34, -u * 0.18 + bob);
+    ctx.lineTo(u * 0.24, u * 0.4 + bob);
+    ctx.lineTo(-u * 0.24, u * 0.4 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Signature eyeless hammerhead cranium!
+    ctx.fillStyle = '#6d28d9';
+    ctx.beginPath();
+    ctx.ellipse(0, -u * 0.46 + bob, u * 0.34, u * 0.17, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.14, -u * 0.44 + bob, u * 0.28, u * 0.26, u * 0.08);
+    ctx.fill();
+    ctx.stroke();
+
+    drawArticulatedArm(ctx, -u * 0.32, -u * 0.04 + bob, -u * 0.5, u * 0.18 + bob, u * 0.12, '#4c1d95', '#a855f7', ink);
+
+    // Timebreaker glowing mace
+    const maceRot = localAim + swingDir * (-windup * 1.1 - 0.35 + (1 - recoil) * 1.7) + rareIdle * 0.4;
+    drawArticulatedArm(ctx, u * 0.32, -u * 0.04 + bob, u * 0.44, u * 0.08 + bob, u * 0.12, '#4c1d95', '#a855f7', ink);
+    ctx.save();
+    ctx.translate(u * 0.44, u * 0.08 + bob);
+    ctx.rotate(maceRot);
+    ctx.fillStyle = '#1e1b4b';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.04, -u * 0.62, u * 0.08, u * 0.85, u * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#c084fc';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.2, -u * 0.72, u * 0.4, u * 0.22, u * 0.06);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'tidehunter') {
+    drawHeroStanceLegs(ctx, p, '#14532d', '#064e3b', '#22c55e', { stance: 'wide' });
+
+    // Spiked Kraken shell dome behind bulky torso
+    ctx.fillStyle = '#065f46';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.ellipse(-u * 0.14, -u * 0.06 + bob, u * 0.46, u * 0.42, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hulking Leviathan chest + watermelon dorsal stripes
+    ctx.fillStyle = '#16a34a';
+    ctx.beginPath();
+    ctx.ellipse(u * 0.08, u * 0.06 + bob, u * 0.42, u * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide shark-jaw head
+    ctx.fillStyle = '#15803d';
+    ctx.beginPath();
+    ctx.ellipse(u * 0.12, -u * 0.34 + bob, u * 0.3, u * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    for (const tx of [-0.02, 0.12, 0.26]) {
+      ctx.beginPath();
+      ctx.moveTo(u * tx, -u * 0.22 + bob);
+      ctx.lineTo(u * (tx + 0.05), -u * 0.32 + bob);
+      ctx.lineTo(u * (tx + 0.1), -u * 0.22 + bob);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(u * 0.22, -u * 0.4 + bob, u * 0.05, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Left arm with fish club + Right arm slamming giant iron Ship Anchor!
+    drawArticulatedArm(ctx, -u * 0.24, -u * 0.02 + bob, -u * 0.48, u * 0.22 + bob, u * 0.15, '#15803d', '#16a34a', ink);
+    const slam = localAim * 0.4 + swingDir * (-windup * 1.15 - 0.3 + (1 - recoil) * 1.7);
+    drawArticulatedArm(ctx, u * 0.36, u * 0.02 + bob, u * 0.52, u * 0.16 + bob, u * 0.16, '#15803d', '#16a34a', ink);
+    ctx.save();
+    ctx.translate(u * 0.52, u * 0.16 + bob);
+    ctx.rotate(slam);
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = '#090d14';
+    ctx.beginPath();
+    ctx.roundRect(-u * 0.05, -u * 0.65, u * 0.1, u * 0.8, u * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.42, u * 0.28, 0.2, Math.PI - 0.2);
+    ctx.lineWidth = Math.max(2.6, u * 0.11);
+    ctx.strokeStyle = '#64748b';
+    ctx.stroke();
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'tiny') {
+    const grow = 1 + (level - 1) * 0.14;
+    ctx.save();
+    ctx.scale(grow, grow);
+    drawHeroStanceLegs(ctx, p, '#475569', '#334155', '#64748b', { stance: 'wide' });
+
+    // Craggy mossy stone boulder torso
+    ctx.fillStyle = '#64748b';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.46, -u * 0.2 + bob);
+    ctx.lineTo(-u * 0.18, -u * 0.44 + bob);
+    ctx.lineTo(u * 0.22, -u * 0.42 + bob);
+    ctx.lineTo(u * 0.48, -u * 0.16 + bob);
+    ctx.lineTo(u * 0.34, u * 0.42 + bob);
+    ctx.lineTo(-u * 0.34, u * 0.42 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Moss patches + nestled boulder head & glowing amber eyes
+    ctx.fillStyle = '#4d7c0f';
+    ctx.beginPath();
+    ctx.arc(-u * 0.24, -u * 0.24 + bob, u * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    for (const ex of [-0.08, 0.12]) {
+      ctx.beginPath();
+      ctx.arc(u * ex, -u * 0.28 + bob, u * 0.05, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawArticulatedArm(ctx, -u * 0.4, -u * 0.02 + bob, -u * 0.58, u * 0.26 + bob, u * 0.18, '#64748b', '#475569', ink);
+    const swing = localAim * 0.45 + swingDir * (-windup * 1.15 - 0.3 + (1 - recoil) * 1.75);
+    drawArticulatedArm(ctx, u * 0.4, -u * 0.02 + bob, u * 0.56, u * 0.14 + bob, u * 0.18, '#64748b', '#475569', ink);
+    if (level >= 2 || activeTarget) {
+      ctx.save();
+      ctx.translate(u * 0.56, u * 0.14 + bob);
+      ctx.rotate(swing);
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.roundRect(-u * 0.06, -u * 0.78, u * 0.14, u * 0.96, u * 0.05);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.arc(0, -u * 0.76, u * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'wraith_king') {
+    paintHeroCloak(ctx, p, '#7f1d1d');
+    drawHeroStanceLegs(ctx, p, '#064e3b', '#eab308', '#10b981', { stance: 'wide' });
+
+    ctx.fillStyle = '#065f46';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.38, -u * 0.18 + bob);
+    ctx.lineTo(u * 0.38, -u * 0.18 + bob);
+    ctx.lineTo(u * 0.26, u * 0.42 + bob);
+    ctx.lineTo(-u * 0.26, u * 0.42 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Spectral skull + golden horned crown
+    ctx.fillStyle = '#6ee7b7';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.42 + bob, u * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.22, -u * 0.58 + bob);
+    ctx.lineTo(-u * 0.28, -u * 0.86 + bob);
+    ctx.lineTo(-u * 0.08, -u * 0.68 + bob);
+    ctx.lineTo(0, -u * 0.9 + bob);
+    ctx.lineTo(u * 0.08, -u * 0.68 + bob);
+    ctx.lineTo(u * 0.28, -u * 0.86 + bob);
+    ctx.lineTo(u * 0.22, -u * 0.58 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    drawArticulatedArm(ctx, -u * 0.34, -u * 0.04 + bob, -u * 0.5, u * 0.22 + bob, u * 0.13, '#065f46', '#6ee7b7', ink);
+    const cleave = localAim * 0.45 + swingDir * (-windup * 1.15 - 0.35 + (1 - recoil) * 1.8) + rareIdle * 0.35;
+    drawArticulatedArm(ctx, u * 0.34, -u * 0.04 + bob, u * 0.46, u * 0.08 + bob, u * 0.13, '#065f46', '#6ee7b7', ink);
+    ctx.save();
+    ctx.translate(u * 0.46, u * 0.08 + bob);
+    ctx.rotate(cleave);
+    ctx.fillStyle = '#34d399';
+    ctx.strokeStyle = '#090d14';
+    ctx.beginPath();
+    ctx.moveTo(0, -u * 0.94);
+    ctx.lineTo(u * 0.15, u * 0.06);
+    ctx.lineTo(-u * 0.08, u * 0.06);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return true;
+  }
+
+  if (heroId === 'rubick') {
+    paintHeroCloak(ctx, p, '#065f46');
+    drawHeroStanceLegs(ctx, p, '#1e1b4b', '#10b981', undefined, { stance: 'hover' });
+
+    // Hunched Magus robe + tall feathered emerald mantle collar
+    ctx.fillStyle = '#047857';
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink;
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.32, -u * 0.16 + bob);
+    ctx.lineTo(u * 0.32, -u * 0.16 + bob);
+    ctx.lineTo(u * 0.42, u * 0.68);
+    ctx.lineTo(-u * 0.42, u * 0.68);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Iconic asymmetrical Grand Magus tall collar + glowing emerald mask
+    ctx.fillStyle = '#064e3b';
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.36, -u * 0.18 + bob);
+    ctx.lineTo(-u * 0.42, -u * 0.72 + bob);
+    ctx.lineTo(0, -u * 0.46 + bob);
+    ctx.lineTo(u * 0.38, -u * 0.66 + bob);
+    ctx.lineTo(u * 0.34, -u * 0.18 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#10b981';
+    ctx.beginPath();
+    ctx.arc(0, -u * 0.4 + bob, u * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#a7f3d0';
+    ctx.beginPath();
+    ctx.arc(-u * 0.07, -u * 0.42 + bob, u * 0.04, 0, Math.PI * 2);
+    ctx.arc(u * 0.09, -u * 0.38 + bob, u * 0.058, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Telekinetic green Spell-Steal orb floating above left hand
+    drawArticulatedArm(ctx, -u * 0.28, -u * 0.04 + bob, -u * 0.48, u * 0.12 + bob - rareIdle * u * 0.26, u * 0.11, '#047857', '#10b981', ink);
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(-u * 0.52, -u * 0.08 + bob - rareIdle * u * 0.26 - windup * u * 0.1, u * (0.11 + windup * 0.05), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crooked Grand Magus Staff
+    drawArticulatedArm(ctx, u * 0.28, -u * 0.04 + bob, u * 0.44, u * 0.06 + bob, u * 0.11, '#047857', '#10b981', ink);
+    ctx.save();
+    ctx.translate(u * 0.44, u * 0.06 + bob);
+    ctx.rotate(localAim * 0.6 - windup * 0.38 - ultCast * 0.5 + recoil * 0.24);
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.roundRect(0, -u * 0.68, u * 0.08, u * 1.15, u * 0.03);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.arc(u * 0.04, -u * 0.72, u * (0.14 + windup * 0.05 + recoil * 0.06), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -2991,16 +3900,34 @@ function paintParameterizedDotaHero(
   heroId: ExtraHeroId,
   spec: HeroVisualSpec,
 ) {
-  const { u, recoil, level, timeSec, localAim, ink, bob, ultActive, isParagon, atkPhase, swingDir, ultCast } = p;
+  const {
+    u,
+    recoil,
+    windup,
+    rareIdle,
+    walkPhase,
+    moveSpeed,
+    level,
+    timeSec,
+    localAim,
+    ink,
+    bob,
+    ultActive,
+    isParagon,
+    atkPhase,
+    swingDir,
+    ultCast,
+    activeTarget,
+  } = p;
   const traits = getHeroPortraitTraits(heroId, spec, 'universal');
-  const reach = atkPhase * u * 0.22;
+  const reach = atkPhase * u * 0.22 - windup * u * 0.12;
   const primary = ultActive ? spec.glowColor : spec.primary;
   const secondary = isParagon ? '#fde047' : spec.secondary;
   const form = spec.form ?? 'biped';
 
   // Special full-entity wisp hero (Io)
   if (traits.facial === 'wisp_star') {
-    const pulse = 1 + Math.sin(timeSec * 6) * 0.08 + atkPhase * 0.14;
+    const pulse = 1 + Math.sin(timeSec * 6) * 0.08 + atkPhase * 0.14 + windup * 0.16;
     ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
     ctx.beginPath();
     ctx.arc(0, -u * 0.1 + bob, u * 0.58 * pulse, 0, Math.PI * 2);
@@ -3017,7 +3944,7 @@ function paintParameterizedDotaHero(
     ctx.arc(-u * 0.06, -u * 0.16 + bob, u * 0.14, 0, Math.PI * 2);
     ctx.fill();
     for (let k = 0; k < 3; k++) {
-      const a = timeSec * (3.2 + ultCast * 4) + (k * Math.PI * 2) / 3;
+      const a = timeSec * (3.2 + windup * 3 + ultCast * 4) + (k * Math.PI * 2) / 3;
       const sx = Math.cos(a) * u * 0.68;
       const sy = -u * 0.1 + bob + Math.sin(a) * u * 0.42;
       ctx.fillStyle = '#bae6fd';
@@ -3042,6 +3969,11 @@ function paintParameterizedDotaHero(
     return;
   }
 
+  // Bespoke iconic biped Dota 2 legends
+  if (form === 'biped' && paintSpecialRosterHero(ctx, p, heroId)) {
+    return;
+  }
+
   // Non-biped lower mounts / quadrupeds / arachnids / serpents
   let riderYOffset = 0;
   if (form === 'mounted') {
@@ -3055,14 +3987,12 @@ function paintParameterizedDotaHero(
   ctx.save();
   ctx.translate(0, riderYOffset);
 
-  // Winged / Cloaked backs for bipeds, mounted riders, or Viper (serpent+wings)
   if (spec.hasWings) {
     paintHeroWings(ctx, p, spec.cloak ?? primary, secondary);
   } else if (spec.cloak) {
     paintHeroCloak(ctx, p, spec.cloak);
   }
 
-  // Lower stance for biped / serpent forms
   if (form === 'serpent') {
     paintHeroSerpentLower(ctx, p, heroId, spec);
   } else if (form === 'biped') {
@@ -3115,9 +4045,9 @@ function paintParameterizedDotaHero(
     }
   }
 
-  // Torso lean into melee/cast strikes
+  // Torso lean: coils back during foreswing windup, snaps into strike
   ctx.save();
-  ctx.rotate(atkPhase * 0.12 * swingDir - ultCast * 0.08);
+  ctx.rotate(atkPhase * 0.14 * swingDir - windup * 0.14 * swingDir - ultCast * 0.08 + rareIdle * 0.05);
 
   const chestW = spec.body === 'knight' || spec.body === 'beast' || spec.body === 'mech' ? 0.4 : 0.32;
   ctx.fillStyle = traits.facial === 'demon_shadow' ? '#0f172a' : primary;
@@ -3132,7 +4062,6 @@ function paintParameterizedDotaHero(
   ctx.fill();
   ctx.stroke();
 
-  // Signature torso detail
   if (traits.facial === 'stitched_butcher') {
     ctx.strokeStyle = '#7f1d1d';
     ctx.lineWidth = Math.max(1.8, u * 0.11);
@@ -3174,7 +4103,6 @@ function paintParameterizedDotaHero(
     ctx.stroke();
   }
 
-  // Fur collar or neck scarf
   if (traits.furCollar || traits.scarfColor) {
     ctx.fillStyle = traits.furCollar ?? traits.scarfColor ?? secondary;
     ctx.strokeStyle = '#090d14';
@@ -3185,7 +4113,6 @@ function paintParameterizedDotaHero(
     ctx.stroke();
   }
 
-  // Pauldrons
   if (spec.body !== 'spirit' || level >= 2) {
     const pRadius = u * (spec.body === 'knight' || spec.body === 'beast' ? 0.2 : 0.15);
     for (const side of [-1, 1]) {
@@ -3199,22 +4126,59 @@ function paintParameterizedDotaHero(
     }
   }
 
-  // Shield on left arm
+  // Articulated left off-hand arm (supports shield, bow-hold, dual blade, or locomotion counterbalance)
+  const offSwing = Math.sin(walkPhase) * u * 0.08 * moveSpeed;
+  const offHandX = spec.hasShield
+    ? -u * 0.42
+    : spec.weapon === 'bow' || spec.weapon === 'rifle'
+      ? u * 0.12
+      : -u * (0.48 + windup * 0.08);
+  const offHandY = spec.hasShield
+    ? u * 0.12 + bob - windup * u * 0.08
+    : u * 0.16 + bob + offSwing - rareIdle * u * 0.18 - ultCast * u * 0.22;
+  drawArticulatedArm(
+    ctx,
+    -u * chestW * 0.9,
+    -u * 0.06 + bob,
+    offHandX,
+    offHandY,
+    u * (spec.body === 'knight' || spec.body === 'beast' ? 0.14 : 0.11),
+    primary,
+    spec.skin,
+    ink,
+  );
+
+  // Off-hand shield or secondary blade for dual_blades
   if (spec.hasShield) {
     ctx.fillStyle = secondary;
     ctx.strokeStyle = '#090d14';
     ctx.lineWidth = ink * 0.9;
     ctx.beginPath();
-    ctx.ellipse(-u * 0.42, u * 0.12 + bob, u * 0.16, u * 0.28, 0.1 - atkPhase * 0.15, 0, Math.PI * 2);
+    ctx.ellipse(offHandX, offHandY, u * 0.16, u * 0.28, 0.1 - atkPhase * 0.15 + windup * 0.15, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = spec.glowColor;
     ctx.beginPath();
-    ctx.arc(-u * 0.42, u * 0.12 + bob, u * 0.07, 0, Math.PI * 2);
+    ctx.arc(offHandX, offHandY, u * 0.07, 0, Math.PI * 2);
     ctx.fill();
+  } else if (spec.weapon === 'dual_blades' || spec.weapon === 'claws') {
+    ctx.save();
+    ctx.translate(offHandX, offHandY);
+    ctx.rotate(-0.6 - windup * 0.5 + recoil * 0.8 + (activeTarget ? -0.2 : 0));
+    ctx.fillStyle = spec.weaponColor;
+    ctx.strokeStyle = '#090d14';
+    ctx.lineWidth = ink * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -u * 0.52);
+    ctx.lineTo(u * 0.08, u * 0.08);
+    ctx.lineTo(-u * 0.05, u * 0.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // Head & Headgear (dual_heads for Ogre Magi!)
+  // Head & Headgear
   ctx.save();
   ctx.translate(0, -u * 0.42 + bob);
 
@@ -3518,13 +4482,30 @@ function paintParameterizedDotaHero(
     ctx.stroke();
   }
 
-  // Right Aiming Arm & Iconic Animated Weapon
+  // Right Aiming Arm & Iconic Animated Weapon (with Dota 2 foreswing windup + rareIdle flourish!)
+  const meleeWindup = isMeleeWeapon ? -swingDir * windup * 1.15 : 0;
   const meleeSwing = isMeleeWeapon && recoil > 0.02 ? swingDir * (-1.1 + (1 - recoil) * 2.2) : 0;
+  const castWindup = !isMeleeWeapon ? -windup * 0.38 : 0;
   const castLift = !isMeleeWeapon && ultCast > 0 ? -ultCast * 0.45 : 0;
+  const rareFlourish = rareIdle * 0.42;
+
+  const rHandX = u * 0.28 + reach;
+  const rHandY = u * 0.04 + bob - windup * u * 0.06;
+  drawArticulatedArm(
+    ctx,
+    u * chestW * 0.9,
+    -u * 0.06 + bob,
+    rHandX,
+    rHandY,
+    u * (spec.body === 'knight' || spec.body === 'beast' ? 0.14 : 0.11),
+    primary,
+    spec.skin,
+    ink,
+  );
 
   ctx.save();
-  ctx.translate(u * 0.28 + reach, u * 0.04 + bob);
-  ctx.rotate(localAim + meleeSwing + castLift + recoil * 0.2);
+  ctx.translate(rHandX, rHandY);
+  ctx.rotate(localAim + meleeWindup + meleeSwing + castWindup + castLift + recoil * 0.2 + rareFlourish);
   ctx.strokeStyle = '#090d14';
   ctx.lineWidth = ink * 0.9;
 
@@ -3557,18 +4538,13 @@ function paintParameterizedDotaHero(
       break;
     case 'dual_blades':
       ctx.fillStyle = spec.weaponColor;
-      for (const rot of [-0.35, 0.35]) {
-        ctx.save();
-        ctx.rotate(rot);
-        ctx.beginPath();
-        ctx.moveTo(0, -u * 0.62);
-        ctx.lineTo(u * 0.09, u * 0.08);
-        ctx.lineTo(-u * 0.06, u * 0.08);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
+      ctx.beginPath();
+      ctx.moveTo(0, -u * 0.64);
+      ctx.lineTo(u * 0.1, u * 0.08);
+      ctx.lineTo(-u * 0.06, u * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
       break;
     case 'staff':
     case 'scythe':
@@ -3589,13 +4565,13 @@ function paintParameterizedDotaHero(
       } else {
         ctx.fillStyle = spec.glowColor;
         ctx.beginPath();
-        ctx.arc(u * 0.12, -u * 0.68, u * (0.14 + recoil * 0.06 + ultCast * 0.06), 0, Math.PI * 2);
+        ctx.arc(u * 0.12, -u * 0.68, u * (0.14 + windup * 0.05 + recoil * 0.06 + ultCast * 0.06), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
       break;
     case 'bow': {
-      const pull = (recoil > 0.65 ? (1 - recoil) * 0.3 : 0.65) * u * 0.16;
+      const drawAmt = (windup > 0 ? 0.45 + windup * 0.55 : recoil > 0.65 ? (1 - recoil) * 0.35 : 0.3) * u * 0.18;
       ctx.strokeStyle = spec.weaponColor;
       ctx.lineWidth = Math.max(1.8, u * 0.09);
       ctx.beginPath();
@@ -3605,9 +4581,17 @@ function paintParameterizedDotaHero(
       ctx.lineWidth = Math.max(1, u * 0.035);
       ctx.beginPath();
       ctx.moveTo(u * 0.13, -u * 0.47);
-      ctx.lineTo(u * 0.13 - pull, -u * 0.04);
+      ctx.lineTo(u * 0.13 - drawAmt, -u * 0.04);
       ctx.lineTo(u * 0.13, u * 0.39);
       ctx.stroke();
+      if (windup > 0.25) {
+        ctx.strokeStyle = spec.glowColor;
+        ctx.lineWidth = Math.max(1.3, u * 0.048);
+        ctx.beginPath();
+        ctx.moveTo(u * 0.13 - drawAmt, -u * 0.04);
+        ctx.lineTo(u * 0.58, -u * 0.04);
+        ctx.stroke();
+      }
       break;
     }
     case 'rifle':
@@ -3618,7 +4602,7 @@ function paintParameterizedDotaHero(
       ctx.stroke();
       ctx.fillStyle = spec.glowColor;
       ctx.beginPath();
-      ctx.arc(u * 0.64 - recoil * u * 0.12, 0, u * (0.065 + recoil * 0.08), 0, Math.PI * 2);
+      ctx.arc(u * 0.64 - recoil * u * 0.12, 0, u * (0.065 + windup * 0.04 + recoil * 0.08), 0, Math.PI * 2);
       ctx.fill();
       break;
     case 'hammer':
@@ -3637,14 +4621,14 @@ function paintParameterizedDotaHero(
     case 'spear':
       ctx.fillStyle = '#78350f';
       ctx.beginPath();
-      ctx.roundRect(0, -u * 0.56 - recoil * u * 0.18, u * 0.075, u * 1.12, u * 0.03);
+      ctx.roundRect(0, -u * 0.56 - recoil * u * 0.18 + windup * u * 0.12, u * 0.075, u * 1.12, u * 0.03);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = spec.weaponColor;
       ctx.beginPath();
-      ctx.moveTo(u * 0.038, -u * 0.82 - recoil * u * 0.18);
-      ctx.lineTo(u * 0.14, -u * 0.54 - recoil * u * 0.18);
-      ctx.lineTo(-u * 0.06, -u * 0.54 - recoil * u * 0.18);
+      ctx.moveTo(u * 0.038, -u * 0.82 - recoil * u * 0.18 + windup * u * 0.12);
+      ctx.lineTo(u * 0.14, -u * 0.54 - recoil * u * 0.18 + windup * u * 0.12);
+      ctx.lineTo(-u * 0.06, -u * 0.54 - recoil * u * 0.18 + windup * u * 0.12);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -3653,7 +4637,7 @@ function paintParameterizedDotaHero(
       ctx.strokeStyle = spec.weaponColor;
       ctx.lineWidth = Math.max(1.8, u * 0.09);
       ctx.beginPath();
-      ctx.arc(u * 0.22 + recoil * u * 0.24, -u * 0.18, u * 0.24, Math.PI * 0.6, Math.PI * 2.15);
+      ctx.arc(u * 0.22 + recoil * u * 0.24 - windup * u * 0.1, -u * 0.18, u * 0.24, Math.PI * 0.6, Math.PI * 2.15);
       ctx.stroke();
       break;
     case 'flail':
@@ -3661,11 +4645,11 @@ function paintParameterizedDotaHero(
       ctx.lineWidth = Math.max(1.4, u * 0.055);
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(u * 0.34 + recoil * u * 0.16, -u * 0.34);
+      ctx.lineTo(u * 0.34 + recoil * u * 0.16, -u * 0.34 - windup * u * 0.1);
       ctx.stroke();
       ctx.fillStyle = spec.glowColor;
       ctx.beginPath();
-      ctx.arc(u * 0.36 + recoil * u * 0.16, -u * 0.36, u * 0.14, 0, Math.PI * 2);
+      ctx.arc(u * 0.36 + recoil * u * 0.16, -u * 0.36 - windup * u * 0.1, u * 0.14, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       break;
@@ -3697,7 +4681,7 @@ function paintParameterizedDotaHero(
     default:
       ctx.fillStyle = spec.glowColor;
       ctx.beginPath();
-      ctx.arc(u * 0.26, -u * 0.08, u * (0.16 + recoil * 0.06 + ultCast * 0.06), 0, Math.PI * 2);
+      ctx.arc(u * 0.26, -u * 0.08, u * (0.16 + windup * 0.05 + recoil * 0.06 + ultCast * 0.06), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       break;

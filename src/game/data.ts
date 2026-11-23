@@ -543,6 +543,11 @@ export const SPELL_BY_ID: Record<SpellId, SpellDef> = {
 
 export interface CreepBaseStats {
   name: string;
+  shortName: string;
+  role: string;
+  threatTag: string;
+  accentColor: string;
+  portraitSrc: string;
   hp: number;
   armor: number;
   speed: number;
@@ -550,11 +555,27 @@ export interface CreepBaseStats {
   xp: number;
   ancientDamage: number;
   radius: number;
+  abilityName: string;
+  abilityDesc: string;
+  counterTip: string;
 }
+
+export const CREEP_ARCHETYPE_ORDER: CreepType[] = [
+  'melee',
+  'wolf',
+  'acolyte',
+  'siege',
+  'roshan',
+];
 
 export const CREEP_BASE_STATS: Record<CreepType, CreepBaseStats> = {
   melee: {
     name: 'Dire Ghoul',
+    shortName: 'Ghoul',
+    role: 'Vanguard Infantry',
+    threatTag: 'Regrow & Frenzy',
+    accentColor: '#ef4444',
+    portraitSrc: '/src/assets/images/creep_dire_ghoul_1795448972834.jpg',
     hp: 115,
     armor: 2,
     speed: 1.45,
@@ -562,9 +583,19 @@ export const CREEP_BASE_STATS: Record<CreepType, CreepBaseStats> = {
     xp: 18,
     ancientDamage: 1,
     radius: 0.24,
+    abilityName: 'Unholy Frenzy & Regrow',
+    abilityDesc:
+      'Regenerates HP when unhit for 1.4s and surges +40% movement speed when falling below 50% HP.',
+    counterTip:
+      'Maintain continuous hits or cleave packs cleanly with Sven, Lina, or Frost Nova slow.',
   },
   wolf: {
     name: 'Night Stalker',
+    shortName: 'Stalker',
+    role: 'Winged Skirmisher',
+    threatTag: 'Shadow Blur & Blink',
+    accentColor: '#a855f7',
+    portraitSrc: '/src/assets/images/creep_night_stalker_1795448973621.jpg',
     hp: 85,
     armor: 1,
     speed: 2.25,
@@ -572,9 +603,19 @@ export const CREEP_BASE_STATS: Record<CreepType, CreepBaseStats> = {
     xp: 22,
     ancientDamage: 1,
     radius: 0.22,
+    abilityName: 'Shadow Blur & Hunter Sprint',
+    abilityDesc:
+      'Periodically sprints +55% speed, evades standard hits unless struck by True Sight, and blinks forward at 45% HP.',
+    counterTip:
+      'Deploy Sniper, Zeus, or Crystal Maiden for True Sight, or strip Blur and Blink with Voodoo Hex [F].',
   },
   siege: {
     name: 'Dire Catapult',
+    shortName: 'Catapult',
+    role: 'Armored Siege Engine',
+    threatTag: 'Fortified Barrier',
+    accentColor: '#f59e0b',
+    portraitSrc: '/src/assets/images/creep_dire_catapult_1795448975412.jpg',
     hp: 310,
     armor: 7,
     speed: 0.92,
@@ -582,9 +623,19 @@ export const CREEP_BASE_STATS: Record<CreepType, CreepBaseStats> = {
     xp: 48,
     ancientDamage: 3,
     radius: 0.34,
+    abilityName: 'Iron Bastion Shell',
+    abilityDesc:
+      'Raises an armored Shield Barrier (+5 bonus armor) that blocks slows and stuns while intact.',
+    counterTip:
+      'Break the shield fast with Sven, Lina, or Invoker (1.45x vs shields), shred armor with Desolator, or shatter via Hex [F].',
   },
   acolyte: {
     name: 'Necro Acolyte',
+    shortName: 'Acolyte',
+    role: 'Dark Support Caster',
+    threatTag: 'Mend, Ward & Raise Dead',
+    accentColor: '#10b981',
+    portraitSrc: '/src/assets/images/creep_necro_acolyte_1795448974269.jpg',
     hp: 165,
     armor: 3,
     speed: 1.32,
@@ -592,9 +643,19 @@ export const CREEP_BASE_STATS: Record<CreepType, CreepBaseStats> = {
     xp: 30,
     ancientDamage: 2,
     radius: 0.26,
+    abilityName: 'Death Pulse & Raise Dead',
+    abilityDesc:
+      'Heals nearby Dire creeps, grants Bone Ward shields, and raises a Risen Ghoul on death unless killed by Crit, Spell, or Hex.',
+    counterTip:
+      'Set hero targeting to Strong/First to snipe early, or finish with Laguna, Jugg/PA crits, or Voodoo Hex [F].',
   },
   roshan: {
     name: 'Roshan',
+    shortName: 'Roshan',
+    role: 'Immortal Pit Boss',
+    threatTag: 'Aegis Shield & Dread Slam',
+    accentColor: '#f97316',
+    portraitSrc: '/src/assets/images/creep_roshan_1795448975346.jpg',
     hp: 1450,
     armor: 8,
     speed: 0.78,
@@ -602,8 +663,14 @@ export const CREEP_BASE_STATS: Record<CreepType, CreepBaseStats> = {
     xp: 180,
     ancientDamage: 6,
     radius: 0.44,
+    abilityName: 'Aegis Barrier & Dread Slam',
+    abilityDesc:
+      'Enters with a golden Aegis Shield (20% Max HP) and periodically telegraphs a Slam that silences nearby towers & refreshes Aegis.',
+    counterTip:
+      'Spread ranged DPS (Sniper, Drow, Lina) across pads, strip Aegis with Hex [F], and burst with Ultimates + Desolator.',
   },
 };
+
 
 export const DIFFICULTY_LIST: DifficultyDef[] = [
   {

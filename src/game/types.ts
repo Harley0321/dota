@@ -511,9 +511,17 @@ export interface Tower {
   ultAutoCast: boolean;
   disabledTimer: number; // Silenced/stunned by boss skills
   angle: number;
-  recoil: number; // 0..1 animation decay
+  targetAngle?: number;
+  recoil: number; // 0..1 attack backswing decay
+  windupProgress?: number; // 0..1 foreswing windup right before strike
   attackSeq?: number; // increments each attack for alternating swings/casts
   ultCastTimer?: number; // burst ultimate cast animation decay
+  walkPhase?: number; // distance-synced gait/hover cycle phase
+  moveOffsetX?: number; // pad patrol / combat step X offset (in tiles)
+  moveOffsetY?: number; // pad patrol / combat step Y offset (in tiles)
+  idleTimer?: number; // seconds spent without an active target
+  rareIdleTimer?: number; // >0 while performing a Dota 2 rare idle animation
+  rareIdleCooldown?: number; // cooldown before next rare idle flourish
   targetPriority: TargetPriority;
   activeTargetId?: number | null;
   kills: number;
@@ -765,6 +773,34 @@ export interface SavedRunSummary {
   mutators?: ChallengeMutatorId[];
 }
 
+export interface InspectedCreepSnapshot {
+  id: number;
+  type: CreepType;
+  name: string;
+  hp: number;
+  maxHp: number;
+  shieldHp: number;
+  maxShieldHp: number;
+  armor: number;
+  bonusArmor: number;
+  armorShred: number;
+  speed: number;
+  bounty: number;
+  ancientDamage: number;
+  slowTimer: number;
+  slowFactor: number;
+  stunTimer: number;
+  hexTimer: number;
+  poisonTimer: number;
+  frenzyTimer: number;
+  fortifyTimer: number;
+  sprintTimer: number;
+  slamTelegraphTimer: number;
+  isSummoned: boolean;
+  isNeutral: boolean;
+  isEnraged: boolean;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   gameMode: GameModeId;
@@ -779,7 +815,9 @@ export interface HudSnapshot {
   nextWaveTimer: number;
   nextWaveDuration: number;
   creepsRemaining: number;
+  livingCreepCount: number;
   bossCreep: {
+    id: number;
     name: string;
     hp: number;
     maxHp: number;
@@ -787,7 +825,9 @@ export interface HudSnapshot {
     maxShieldHp: number;
     armor: number;
     armorShred: number;
+    slamTelegraphTimer: number;
   } | null;
+  selectedCreep: InspectedCreepSnapshot | null;
   kills: number;
   score: number;
   bestScore: number;

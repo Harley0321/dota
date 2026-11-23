@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { BarChart3, Coins, Crown, FlaskConical, RefreshCw, Skull, X } from 'lucide-react';
+import { BarChart3, Coins, Crown, FlaskConical, RefreshCw, X } from 'lucide-react';
 import { HERO_BY_ID, ITEM_BY_ID, PERK_BY_ID } from '../game/data';
 import type { CreepType, HudSnapshot } from '../game/types';
+import { CreepPreviewIcon } from './CreepPreviewIcon';
 import { HeroSpriteIcon } from './HeroSpriteIcon';
 
 interface AnalyticsSandboxModalProps {
@@ -300,7 +301,11 @@ export const AnalyticsSandboxModal: React.FC<AnalyticsSandboxModalProps> = React
                     onClick={() => onSpawnCreep(btn.type)}
                     className={`inline-flex items-center gap-1 rounded-md border bg-slate-900 px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed ${btn.colorClass}`}
                   >
-                    <Skull className="h-3 w-3" aria-hidden="true" />
+                    <CreepPreviewIcon
+                      type={btn.type}
+                      alt={btn.label}
+                      className="h-4 w-4 rounded-sm border border-slate-700/80"
+                    />
                     <span>{btn.label}</span>
                   </button>
                 ))}

@@ -28,6 +28,7 @@ import {
   Send,
   Settings,
   Shield,
+  Skull,
   Sparkles,
   Sun,
   Trash2,
@@ -46,6 +47,7 @@ import {
   BARRICADE_COST,
   CARAVAN_COST,
   CARAVAN_INCOME_PER_STACK,
+  CREEP_BASE_STATS,
   GAME_MODE_BY_ID,
   HERO_BY_ID,
   HERO_LIST,
@@ -113,6 +115,10 @@ interface BattleHudProps {
   onOpenAchievements: () => void;
   onOpenSettings: () => void;
   onOpenAnalytics: () => void;
+  onOpenBestiary: () => void;
+  onSelectCreep: (creepId: number | null) => void;
+  onCycleCreep: (direction: 1 | -1) => void;
+  onCloseCreepInspector: () => void;
   onUpgradeTower: () => void;
   onUpgradeScepter: () => void;
   onRespecTalents: () => void;
@@ -260,6 +266,10 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
   onOpenAchievements,
   onOpenSettings,
   onOpenAnalytics,
+  onOpenBestiary,
+  onSelectCreep,
+  onCycleCreep,
+  onCloseCreepInspector,
   onUpgradeTower,
   onUpgradeScepter,
   onRespecTalents,
@@ -470,8 +480,15 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
 
   const hpCritical = hud.ancientHp <= Math.max(1, Math.floor(hud.maxAncientHp * 0.3));
   const nextWavePreview = useMemo(
-    () => getNextWavePreview(hud.wave, hud.totalWaves, hud.endlessMode, hud.gameMode),
-    [hud.wave, hud.totalWaves, hud.endlessMode, hud.gameMode],
+    () =>
+      getNextWavePreview(
+        hud.wave,
+        hud.totalWaves,
+        hud.endlessMode,
+        hud.gameMode,
+        hud.difficulty,
+      ),
+    [hud.wave, hud.totalWaves, hud.endlessMode, hud.gameMode, hud.difficulty],
   );
   const nextIsBoss = nextWavePreview?.featuredType === 'roshan';
   const glyphActive = hud.glyphActiveTimer > 0;
@@ -848,6 +865,22 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           >
             <BarChart3 className="h-3 w-3 text-sky-300" aria-hidden="true" />
             <span>{hud.sandboxMode ? 'Sandbox' : 'DPS'}</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-bestiary-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenBestiary();
+            }}
+            aria-label="Open Dire Bestiary & Counter Intel"
+            title="Dire Bestiary — Enemy Traits, Scaling & Counter Playbook"
+            className="hidden xl:inline-flex h-7 items-center gap-1 rounded-lg bg-slate-800/85 px-2 text-[11px] font-semibold text-rose-200 transition-colors hover:bg-slate-700 hover:text-rose-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <Skull className="h-3 w-3 text-rose-300" aria-hidden="true" />
+            <span>Dire</span>
           </button>
 
           <button
@@ -1245,6 +1278,18 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
             </button>
             <button
               type="button"
+              data-testid="mobile-bestiary-btn"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                onOpenBestiary();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 text-xs font-semibold text-rose-200 cursor-pointer"
+            >
+              <Skull className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
+              <span>Dire Intel</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setMoreMenuOpen(false);
                 onOpenMastery();
@@ -1333,45 +1378,66 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
         {/* Centered Sub-Row: Roshan Boss Bar (Priority) -> Level-Up -> Ping -> Status -> Countdown */}
         <div className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1 flex w-max max-w-[92vw] justify-center">
           {bossCreep ? (
-            <div
+            <button
+              type="button"
               data-testid="roshan-boss-bar"
-              aria-label={`${bossCreep.name} boss health: ${bossCreep.hp} of ${bossCreep.maxHp}`}
-              className="pointer-events-auto flex min-w-[210px] sm:min-w-[270px] flex-col gap-1 rounded-md border border-amber-500/55 bg-[#120d0a]/95 px-2.5 py-1 shadow-lg"
+              onClick={() => onSelectCreep(bossCreep.id)}
+              title="Click to inspect Roshan live stats, Aegis shield & Dread Slam counter intel"
+              aria-label={`${bossCreep.name} boss health: ${bossCreep.hp} of ${bossCreep.maxHp}. Click to inspect boss.`}
+              className={`pointer-events-auto flex min-w-[240px] sm:min-w-[310px] items-center gap-2 rounded-lg border px-2.5 py-1 text-left shadow-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                bossCreep.slamTelegraphTimer > 0
+                  ? 'border-rose-400 bg-[#230e0d]/96 ring-1 ring-rose-400/50'
+                  : hud.selectedCreep?.id === bossCreep.id
+                    ? 'border-amber-300 bg-[#1a120b]/96 ring-1 ring-amber-400/60'
+                    : 'border-amber-500/55 bg-[#120d0a]/95 hover:border-amber-300/80'
+              }`}
             >
-              <div className="flex items-center justify-between gap-3 text-[10px] font-bold leading-none">
-                <span className="font-display text-amber-300 tracking-wide">
-                  {bossCreep.name}
-                </span>
-                <span className="font-mono-num text-slate-200">
-                  {bossCreep.hp.toLocaleString()}/{bossCreep.maxHp.toLocaleString()}
-                  {bossCreep.shieldHp > 0 && (
-                    <span className="ml-1 text-sky-300">
-                      (+{bossCreep.shieldHp.toLocaleString()} SHD)
-                    </span>
-                  )}
-                  <span className="mx-1 text-slate-500" aria-hidden="true">·</span>
-                  <span className={bossCreep.armorShred > 0 ? 'text-rose-300' : 'text-slate-300'}>
-                    ARM {Math.round(bossCreep.armor - bossCreep.armorShred)}
+              <CreepPreviewIcon
+                type="roshan"
+                alt={bossCreep.name}
+                className="h-7 w-7 shrink-0 rounded border border-amber-400/60"
+              />
+              <div className="flex flex-1 min-w-0 flex-col gap-1">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold leading-none">
+                  <span className="flex items-center gap-1.5 font-display text-amber-300 tracking-wide truncate">
+                    <span>{bossCreep.name}</span>
+                    {bossCreep.slamTelegraphTimer > 0 && (
+                      <span className="font-mono-num text-[9.5px] font-extrabold text-rose-300 animate-pulse">
+                        · SLAM!
+                      </span>
+                    )}
                   </span>
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
-                <div
-                  className="h-full bg-gradient-to-r from-red-600 via-amber-500 to-amber-300 transition-[width] duration-150"
-                  style={{ width: `${bossHpPct}%` }}
-                />
-              </div>
-              {bossCreep.shieldHp > 0 && bossCreep.maxShieldHp > 0 && (
-                <div className="h-1 w-full overflow-hidden rounded-sm bg-slate-950">
+                  <span className="font-mono-num text-slate-200 shrink-0">
+                    {bossCreep.hp.toLocaleString()}/{bossCreep.maxHp.toLocaleString()}
+                    {bossCreep.shieldHp > 0 && (
+                      <span className="ml-1 text-sky-300">
+                        (+{bossCreep.shieldHp.toLocaleString()})
+                      </span>
+                    )}
+                    <span className="mx-1 text-slate-500" aria-hidden="true">·</span>
+                    <span className={bossCreep.armorShred > 0 ? 'text-rose-300' : 'text-slate-300'}>
+                      ARM {Math.round(bossCreep.armor - bossCreep.armorShred)}
+                    </span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
                   <div
-                    className="h-full bg-gradient-to-r from-sky-400 to-amber-200 transition-[width] duration-150"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, (bossCreep.shieldHp / bossCreep.maxShieldHp) * 100))}%`,
-                    }}
+                    className="h-full bg-gradient-to-r from-red-600 via-amber-500 to-amber-300 transition-[width] duration-150"
+                    style={{ width: `${bossHpPct}%` }}
                   />
                 </div>
-              )}
-            </div>
+                {bossCreep.shieldHp > 0 && bossCreep.maxShieldHp > 0 && (
+                  <div className="h-1 w-full overflow-hidden rounded-sm bg-slate-950">
+                    <div
+                      className="h-full bg-gradient-to-r from-sky-400 to-amber-200 transition-[width] duration-150"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (bossCreep.shieldHp / bossCreep.maxShieldHp) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </button>
           ) : hud.recentLevelUp && recentLevelUpHero ? (
             <button
               type="button"
@@ -2243,7 +2309,271 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                 </div>
               </div>
             </div>
-          ) : (
+          ) : hud.selectedCreep ? (() => {
+            const c = hud.selectedCreep;
+            const meta = CREEP_BASE_STATS[c.type];
+            const hpPct = Math.max(0, Math.min(100, (c.hp / Math.max(1, c.maxHp)) * 100));
+            const shieldPct =
+              c.maxShieldHp > 0
+                ? Math.max(0, Math.min(100, (c.shieldHp / Math.max(1, c.maxShieldHp)) * 100))
+                : 0;
+            const effectiveArmor = Math.round(c.armor + c.bonusArmor - c.armorShred);
+            const activeStates: Array<{ label: string; toneClass: string }> = [];
+            if (c.slamTelegraphTimer > 0) {
+              activeStates.push({
+                label: `Dread Slam ${c.slamTelegraphTimer.toFixed(1)}s`,
+                toneClass: 'text-rose-300',
+              });
+            }
+            if (c.fortifyTimer > 0) {
+              activeStates.push({
+                label: `Fortified +${Math.round(c.bonusArmor)} ARM`,
+                toneClass: 'text-sky-300',
+              });
+            }
+            if (c.frenzyTimer > 0) {
+              activeStates.push({ label: 'Unholy Frenzy +40% SPD', toneClass: 'text-rose-300' });
+            }
+            if (c.sprintTimer > 1.9) {
+              activeStates.push({ label: 'Hunter Sprint +55% SPD', toneClass: 'text-purple-300' });
+            }
+            if (c.hexTimer > 0) {
+              activeStates.push({
+                label: `Hexed ${c.hexTimer.toFixed(1)}s (+30% DMG)`,
+                toneClass: 'text-fuchsia-300',
+              });
+            }
+            if (c.stunTimer > 0) {
+              activeStates.push({ label: `Stunned ${c.stunTimer.toFixed(1)}s`, toneClass: 'text-amber-300' });
+            }
+            if (c.slowTimer > 0) {
+              activeStates.push({
+                label: `Slowed -${Math.round(c.slowFactor * 100)}%`,
+                toneClass: 'text-cyan-300',
+              });
+            }
+            if (c.poisonTimer > 0) {
+              activeStates.push({ label: `Venom ${c.poisonTimer.toFixed(1)}s`, toneClass: 'text-emerald-300' });
+            }
+            return (
+              <div
+                data-testid="creep-inspector-panel"
+                className="flex max-h-[44dvh] overflow-y-auto xl:max-h-none xl:overflow-visible flex-col gap-1.5 sm:gap-2 rounded-xl border border-rose-500/50 bg-[#0e0b12]/96 backdrop-blur-md p-2 sm:p-2.5 shadow-2xl [@media(max-height:520px)]:flex-1 [@media(max-height:520px)]:min-w-0 xl:flex-1 xl:min-w-0"
+              >
+                {/* Row 1: Navigation, Portrait + Upright Model, Name & Role, Bestiary + Close */}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={onCloseCreepInspector}
+                        aria-label="Back to hero summon bar"
+                        title="Back to Hero Cards [Esc]"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-amber-400/60 hover:text-white cursor-pointer"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      {hud.livingCreepCount > 1 && (
+                        <div className="flex items-center shrink-0">
+                          <button
+                            type="button"
+                            data-testid="creep-inspector-prev"
+                            onClick={() => onCycleCreep(-1)}
+                            aria-label="Inspect previous living Dire creep"
+                            className="inline-flex h-8 w-6 items-center justify-center rounded-l-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-rose-400/60 hover:text-white cursor-pointer"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="creep-inspector-next"
+                            onClick={() => onCycleCreep(1)}
+                            aria-label="Inspect next living Dire creep"
+                            className="inline-flex h-8 w-6 items-center justify-center rounded-r-md border border-l-0 border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:border-rose-400/60 hover:text-white cursor-pointer"
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      className="h-10 w-10 sm:h-12 sm:w-12 overflow-hidden rounded-md border bg-[#120b10] shrink-0"
+                      style={{ borderColor: `${meta.accentColor}99` }}
+                    >
+                      <CreepPreviewIcon
+                        type={c.type}
+                        variant="portrait"
+                        alt={c.name}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div
+                      className="hidden sm:flex h-12 w-12 items-center justify-center overflow-hidden rounded-md border border-slate-700/80 p-0.5 shrink-0"
+                      style={{
+                        background: `radial-gradient(circle at 50% 55%, ${meta.accentColor}2e 0%, #0b0f18 78%)`,
+                      }}
+                    >
+                      <CreepPreviewIcon
+                        type={c.type}
+                        variant="sprite"
+                        alt={`${c.name} battlefield model`}
+                        className="h-full w-full"
+                      />
+                    </div>
+
+                    <div className="min-w-0 leading-tight">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="font-display text-sm sm:text-base font-bold text-slate-50 truncate">
+                          {c.name}
+                        </span>
+                        <span className="text-[10.5px] sm:text-[11px] font-semibold text-slate-400">
+                          · {meta.role}
+                        </span>
+                        {c.isEnraged && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                            · Enraged
+                          </span>
+                        )}
+                        {c.isNeutral && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                            · Jungle Bounty
+                          </span>
+                        )}
+                        {c.isSummoned && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                            · Summoned
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onOpenBestiary}
+                      className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10.5px] font-semibold text-rose-200 transition-colors hover:border-rose-400/60 hover:text-white cursor-pointer"
+                    >
+                      Bestiary
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onCloseCreepInspector}
+                      aria-label="Close Dire creep inspector"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 2: Live HP & Shield Bars */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <div>
+                    <div className="flex items-center justify-between font-mono-num text-[10.5px] font-semibold">
+                      <span className="text-slate-400">HP</span>
+                      <span className="text-rose-200">
+                        {c.hp.toLocaleString()} / {c.maxHp.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                      <div
+                        className="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-[width] duration-150"
+                        style={{ width: `${hpPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {c.maxShieldHp > 0 ? (
+                    <div>
+                      <div className="flex items-center justify-between font-mono-num text-[10.5px] font-semibold">
+                        <span className="text-slate-400">
+                          {c.type === 'roshan' ? 'Aegis Shield' : 'Barrier'}
+                        </span>
+                        <span className="text-sky-300">
+                          {c.shieldHp.toLocaleString()} / {c.maxShieldHp.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                        <div
+                          className="h-full bg-gradient-to-r from-sky-400 to-amber-200 transition-[width] duration-150"
+                          style={{ width: `${shieldPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between font-mono-num text-[10.5px] sm:text-[11px] rounded border border-slate-800/80 bg-[#090c12] px-2.5 py-0.5">
+                      <span className="text-slate-400">Active Status</span>
+                      <span className="font-semibold text-slate-200">
+                        {activeStates.length > 0 ? activeStates[0].label : 'Marching'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Row 3: 4-Stat Telemetry + Active Combat Modifiers */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px] sm:text-[11px]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono-num">
+                    <span>
+                      <span className="text-slate-400">ARM </span>
+                      <span
+                        className={`font-bold ${
+                          c.armorShred > 0
+                            ? 'text-rose-300'
+                            : c.bonusArmor > 0
+                              ? 'text-sky-300'
+                              : 'text-slate-100'
+                        }`}
+                      >
+                        {effectiveArmor}
+                      </span>
+                      {c.armorShred > 0 && (
+                        <span className="text-[10px] text-rose-400">
+                          {' '}
+                          (-{Math.round(c.armorShred)})
+                        </span>
+                      )}
+                    </span>
+                    <span>
+                      <span className="text-slate-400">SPD </span>
+                      <span className="font-bold text-sky-300">{c.speed.toFixed(2)}</span>
+                    </span>
+                    <span>
+                      <span className="text-slate-400">BOUNTY </span>
+                      <span className="font-bold text-amber-300">+{c.bounty}g</span>
+                    </span>
+                    <span>
+                      <span className="text-slate-400">ANCIENT </span>
+                      <span className="font-bold text-rose-300">-{c.ancientDamage} HP</span>
+                    </span>
+                  </div>
+
+                  {activeStates.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 font-mono-num text-[10px] sm:text-[10.5px] font-bold">
+                      {activeStates.map((st) => (
+                        <span key={st.label} className={st.toneClass}>
+                          {st.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Row 4: Trait & Radiant Counter Playbook */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-1 sm:gap-1.5 border-t border-slate-800/80 pt-1.5 text-[10.5px] sm:text-[11px] leading-snug">
+                  <p className="text-slate-300">
+                    <span className="font-bold text-rose-300">{meta.abilityName}: </span>
+                    {meta.abilityDesc}
+                  </p>
+                  <p className="text-emerald-300/95">
+                    <span className="font-bold text-emerald-200">Counter: </span>
+                    {meta.counterTip}
+                  </p>
+                </div>
+              </div>
+            );
+          })() : (
             <div className="relative flex-1 min-w-0">
               {/* Mobile/Tablet (< xl) Compact Single-Line Placement Strip (inline inside dock, zero board overlap) */}
               {selectedBuildHeroDef && (
@@ -2587,7 +2917,7 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
           {/* Right Slot: Active Build Hero Summary (inline above spells) + Spells + Next Wave Preview + Wave CTA */}
           <div className="flex flex-col gap-1.5 [@media(max-height:520px)]:shrink-0 xl:w-[488px] xl:shrink-0 xl:self-end">
             {/* Desktop Inline Build Hero Tactical Card (replaces old floating overlay so board is 100% unobstructed) */}
-            {!selectedTower && selectedBuildHeroDef && !heroArmoryOpen && (() => {
+            {!selectedTower && !hud.selectedCreep && !waveIntelOpen && selectedBuildHeroDef && !heroArmoryOpen && (() => {
               const ult = HERO_ULTIMATES[selectedBuildHeroDef.id];
               const attrMeta = PRIMARY_ATTR_META[selectedBuildHeroDef.primaryAttribute];
               const readySynergies = HERO_SYNERGIES.filter((syn) => {
@@ -2704,23 +3034,77 @@ export const BattleHud: React.FC<BattleHudProps> = React.memo(({
                   {waveIntelOpen && (
                     <div
                       role="region"
+                      data-testid="wave-intel-popover"
                       aria-label={`Wave ${nextWavePreview.wave} tactical breakdown`}
-                      className="absolute bottom-full right-0 mb-1.5 w-64 max-w-[calc(100vw-20px)] sm:w-72 rounded-lg border border-amber-400/45 bg-[#0c1018]/96 p-2.5 text-left shadow-2xl"
+                      className="absolute bottom-full right-0 z-50 mb-1.5 w-72 max-w-[calc(100vw-20px)] sm:w-80 rounded-xl border border-amber-400/55 bg-[#0c1018] p-3 text-left shadow-2xl"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-100">
-                        <span>
+                        <span className="font-display text-sm text-amber-200">
                           Wave {nextWavePreview.wave} · {nextWavePreview.featuredName}
                         </span>
-                        <span className="font-mono-num text-[10px] text-amber-300">
+                        <span className="font-mono-num text-[11px] text-amber-300 shrink-0">
                           {nextWavePreview.totalCreeps} Creeps
                         </span>
                       </div>
-                      <p className="mt-1 font-mono-num text-[10px] leading-snug text-slate-300">
-                        {nextWavePreview.compositionText}
-                      </p>
-                      <p className="mt-1.5 border-t border-slate-800 pt-1.5 text-[11px] leading-snug text-emerald-300/95">
+
+                      <div className="mt-2 space-y-1.5">
+                        {nextWavePreview.compositionEntries.map((entry) => {
+                          const meta = CREEP_BASE_STATS[entry.type];
+                          return (
+                            <div
+                              key={entry.type}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/90 bg-[#080b12] px-2 py-1.5"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <CreepPreviewIcon
+                                  type={entry.type}
+                                  alt={meta.name}
+                                  className="h-6 w-6 shrink-0 rounded border border-slate-700/80"
+                                />
+                                <div className="min-w-0 leading-tight">
+                                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-100">
+                                    <span className="truncate">{meta.name}</span>
+                                    <span className="font-mono-num text-amber-300 shrink-0">
+                                      ×{entry.count}
+                                    </span>
+                                  </div>
+                                  <div className="text-[9.5px] text-slate-400 truncate">
+                                    {meta.threatTag}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="font-mono-num text-[10px] text-right shrink-0 leading-tight">
+                                <div className="font-bold text-rose-200">
+                                  {entry.scaledHp.toLocaleString()} HP
+                                </div>
+                                <div className="text-slate-400">
+                                  ARM {entry.armor} · <span className="text-amber-300">+{entry.bounty}g</span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <p className="mt-2 border-t border-slate-800 pt-2 text-[11px] leading-snug text-emerald-300/95">
                         {nextWavePreview.counterTip}
                       </p>
+
+                      <div className="mt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          data-testid="wave-intel-bestiary-btn"
+                          onClick={() => {
+                            setWaveIntelOpen(false);
+                            onOpenBestiary();
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/45 bg-rose-950/40 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 transition-colors hover:bg-rose-900/60 hover:text-white cursor-pointer"
+                        >
+                          <Skull className="h-3 w-3" aria-hidden="true" />
+                          <span>Open Dire Bestiary</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 

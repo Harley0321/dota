@@ -1,20 +1,21 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { getCreepSprite } from '../game/creepSprites';
+import { CREEP_BASE_STATS } from '../game/data';
 import type { CreepType } from '../game/types';
 
-const previewUrlCache = new Map<CreepType, string>();
+const spriteUrlCache = new Map<CreepType, string>();
 
-function getCreepPreviewUrl(type: CreepType): string | null {
+function getCreepSpriteUrl(type: CreepType): string | null {
   if (typeof document === 'undefined') return null;
-  const cached = previewUrlCache.get(type);
+  const cached = spriteUrlCache.get(type);
   if (cached) return cached;
 
-  const sprite = getCreepSprite(type, 16);
+  const sprite = getCreepSprite(type, 22);
   if (!sprite) return null;
 
   try {
     const url = sprite.base.toDataURL();
-    previewUrlCache.set(type, url);
+    spriteUrlCache.set(type, url);
     return url;
   } catch {
     return null;
@@ -24,17 +25,39 @@ function getCreepPreviewUrl(type: CreepType): string | null {
 interface CreepPreviewIconProps {
   type: CreepType;
   alt: string;
+  variant?: 'portrait' | 'sprite';
   className?: string;
 }
 
 export const CreepPreviewIcon: React.FC<CreepPreviewIconProps> = ({
   type,
   alt,
+  variant = 'portrait',
   className = 'h-5 w-5',
 }) => {
-  const src = useMemo(() => getCreepPreviewUrl(type), [type]);
+  const [imgFailed, setImgFailed] = useState(false);
+  const portraitSrc = CREEP_BASE_STATS[type].portraitSrc;
 
-  if (!src) {
+  useEffect(() => {
+    setImgFailed(false);
+  }, [type, portraitSrc]);
+
+  const spriteSrc = useMemo(() => getCreepSpriteUrl(type), [type]);
+
+  if (variant === 'portrait' && portraitSrc && !imgFailed) {
+    return (
+      <img
+        src={portraitSrc}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={`object-cover ${className}`}
+        draggable={false}
+      />
+    );
+  }
+
+  if (!spriteSrc) {
     return (
       <span
         className={`inline-block rounded-full bg-red-500/70 ${className}`}
@@ -45,9 +68,9 @@ export const CreepPreviewIcon: React.FC<CreepPreviewIconProps> = ({
 
   return (
     <img
-      src={src}
+      src={spriteSrc}
       alt={alt}
-      className={`object-contain -rotate-18 ${className}`}
+      className={`object-contain ${className}`}
       draggable={false}
     />
   );

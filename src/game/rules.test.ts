@@ -8,6 +8,8 @@ import {
   CARAVAN_COST,
   CARAVAN_INCOME_PER_STACK,
   CHALLENGE_MUTATORS,
+  CREEP_ARCHETYPE_ORDER,
+  CREEP_BASE_STATS,
   GAME_MODE_LIST,
   getNextStageId,
   HERO_BY_ID,
@@ -40,6 +42,7 @@ import {
 } from './achievements';
 import { buildLevelUpNotes, buildVictoryFanfareNotes, gameAudio } from './audio';
 import { GameEngine, TACTICAL_PING_DURATION_SECONDS } from './engine';
+import { paintDireCreep } from './creepSprites';
 import { EXTRA_HERO_VISUALS } from './allHeroesData';
 import { paintHeroPortraitBust } from './heroPortraits';
 import { paintDotaHero } from './heroSprites';
@@ -58,7 +61,9 @@ import {
   computeAttributeResonanceCounts,
   computeBoardViewport,
   computeEarnedStars,
+  computeHeroForeswingFraction,
   computeHeroSynergies,
+  computeHeroTurnRate,
   computeMasteryBonuses,
   computeMazeLanes,
   computeMutatorShardBonus,
@@ -75,10 +80,13 @@ import {
   getXpForNextLevel,
   isNightWave,
   isTileBuildable,
+  normalizeAngle,
   recordWaveGold,
   scaleCreepBounty,
   scaleWaveClearBonus,
   selectTowerTarget,
+  stepTowerLocomotion,
+  turnAngleTowards,
   validateStageDefinition,
 } from './rules';
 import { buildCustomStageDef, CUSTOM_STAGE_LIST, deleteCustomStage, registerCustomStage } from './stages';
@@ -2270,6 +2278,328 @@ test('GameEngine increments attackSeq on each strike and decays ultCastTimer on 
   }
   assert.ok((sven.ultCastTimer ?? 0) > 0 && (sven.ultCastTimer ?? 0) < 0.4, 'ultCastTimer decays smoothly over time');
 });
+
+test('Dota 2 hero turn-rate, foreswing windup, and pad sentry locomotion math behave authentically', () => {
+  // Shortest-arc angle normalization & turn-rate clamping
+  assert.ok(Math.abs(normalizeAngle(Math.PI * 3) - Math.PI) < 1e-6 || Math.abs(normalizeAngle(Math.PI * 3) + Math.PI) < 1e-6);
+  const turned = turnAngleTowards(Math.PI - 0.1, -Math.PI + 0.1, 0.3);
+  assert.ok(Math.abs(normalizeAngle(turned - (-Math.PI + 0.1))) < 1e-6, 'turns shortest arc across -PI/PI seam');
+  const clampedTurn = turnAngleTowards(0, Math.PI * 0.8, 0.25);
+  assert.ok(Math.abs(clampedTurn - 0.25) < 1e-6, 'clamps turn per tick by maxDelta');
+
+  // Turn rates & foreswings distinguish agile vs heavy Dota 2 heroes
+  assert.ok(computeHeroTurnRate('phantom_assassin', 'melee') > computeHeroTurnRate('storm_knight', 'melee'));
+  assert.ok(computeHeroForeswingFraction('earthwarden', 'melee') > computeHeroForeswingFraction('sniper', 'ranged'));
+
+  // Idle pad patrol accumulates idleTimer -> triggers rareIdleTimer >= 3.4s -> disabled clears offsets
+  let state = {
+    moveOffsetX: 0,
+    moveOffsetY: 0,
+    walkPhase: 0,
+    idleTimer: 0,
+    rareIdleTimer: 0,
+    rareIdleCooldown: 0,
+  };
+  let triggeredRareIdle = false;
+  for (let i = 0; i < 45; i++) {
+    const next = stepTowerLocomotion({
+      towerId: 1,
+      heroId: 'storm_knight',
+      attackType: 'melee',
+      dt: 0.1,
+      timeSec: i * 0.1,
+      angle: 0,
+      hasTarget: false,
+      disabled: false,
+      ...state,
+    });
+    state = next;
+    if (next.rareIdleTimer > 0) triggeredRareIdle = true;
+  }
+  assert.ok(triggeredRareIdle, 'rareIdleTimer triggers after sustained idle on stone pad');
+  assert.ok(state.walkPhase > 0, 'sentry pad patrol advances gait walkPhase');
+
+  // Combat step lunges forward along aim angle and clears idle/rareIdle timers
+  const combatStep = stepTowerLocomotion({
+    towerId: 1,
+    heroId: 'storm_knight',
+    attackType: 'melee',
+    dt: 0.2,
+    timeSec: 5.0,
+    angle: 0,
+    hasTarget: true,
+    disabled: false,
+    ...state,
+  });
+  assert.equal(combatStep.idleTimer, 0);
+  assert.equal(combatStep.rareIdleTimer, 0);
+  assert.ok(combatStep.moveOffsetX > 0.02, 'melee combat stance steps forward toward target');
+});
+
+test('GameEngine drives windupProgress, smooth turn interpolation on re-target, and idle flourishes', () => {
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.gold = 2000;
+
+  assert.equal(engine.tryDeployHero('earthwarden', 2, 1), true);
+  const es = engine.towers[0];
+
+  // Trigger first attack against right-hand creep (tile 2.5, 1.5 -> creep 3.2, 1.5)
+  const creep1 = createCreepInstance(888, 'roshan', 5, 3.2, 1.5, 'normal');
+  creep1.hp = 50000;
+  creep1.maxHp = 50000;
+  creep1.stunTimer = 10;
+  engine.creeps.push(creep1);
+
+  engine.step(0.05);
+  assert.equal(es.attackSeq, 1, 'first strike fires immediately');
+  assert.ok(Math.abs(es.angle) < 0.05, 'snaps toward initial creep on first strike');
+
+  // Move target behind Earthshaker (-X direction) and step partway through cooldown:
+  // Earthshaker turns smoothly instead of snapping instantaneously, and windupProgress builds before next strike
+  creep1.x = 1.8;
+  let sawIntermediateTurn = false;
+  let sawWindup = false;
+  for (let i = 0; i < 20; i++) {
+    engine.step(0.05);
+    if (Math.abs(es.angle) > 0.1 && Math.abs(es.angle) < Math.PI - 0.15) {
+      sawIntermediateTurn = true;
+    }
+    if ((es.windupProgress ?? 0) > 0.05 && (es.windupProgress ?? 0) < 1) {
+      sawWindup = true;
+    }
+  }
+  assert.ok(sawIntermediateTurn, 're-targeting interpolates facing angle smoothly using hero turn rate');
+  assert.ok(sawWindup, 'foreswing windupProgress ramps smoothly prior to strike');
+
+  // Remove creeps -> tower enters idle sentry patrol and triggers rareIdleTimer after ~3.4-4.0s
+  engine.creeps = [];
+  let sawRareIdle = false;
+  for (let i = 0; i < 90; i++) {
+    engine.step(0.05);
+    if ((es.rareIdleTimer ?? 0) > 0) sawRareIdle = true;
+  }
+  assert.ok(sawRareIdle, 'idle tower triggers rareIdle flourish animation in engine');
+});
+
+test('all 127 Dota 2 heroes render cleanly with windup, walkPhase, rareIdle, and moveSpeed under fakeCtx', () => {
+  const scaleCalls: Array<[number, number]> = [];
+  let drawOps = 0;
+  const noop = () => {};
+  const fakeCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'round',
+    lineCap: 'round',
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: (sx: number, sy: number) => {
+      scaleCalls.push([sx, sy]);
+    },
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    fillRect: () => {
+      drawOps++;
+    },
+    fill: () => {
+      drawOps++;
+    },
+    stroke: () => {
+      drawOps++;
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  for (const hero of HERO_LIST) {
+    for (const aimAngle of [0, Math.PI]) {
+      scaleCalls.length = 0;
+      drawOps = 0;
+      paintDotaHero(fakeCtx, {
+        heroId: hero.id,
+        u: 26,
+        recoil: 0.25,
+        level: 2,
+        timeSec: 3.4,
+        glyphActive: true,
+        aimAngle,
+        ultActive: false,
+        isParagon: false,
+        attackSeq: 1,
+        ultCastTimer: 0.4,
+        activeTarget: true,
+        windup: 0.78,
+        walkPhase: 1.65,
+        rareIdle: 0.85,
+        moveSpeed: 0.75,
+      });
+      assert.ok(drawOps >= 6, `${hero.name} (aim=${aimAngle}) renders full articulated geometry`);
+      assert.equal(
+        scaleCalls.some(([, sy]) => sy < 0),
+        false,
+        `${hero.name} keeps positive vertical scale`,
+      );
+      if (aimAngle === Math.PI) {
+        assert.ok(
+          scaleCalls.some(([sx, sy]) => sx === -1 && sy === 1),
+          `${hero.name} mirrors upright when facing left`,
+        );
+      }
+    }
+  }
+});
+
+test('all 5 Dire creep archetypes have valid portraits on disk and complete bestiary metadata', () => {
+  assert.equal(CREEP_ARCHETYPE_ORDER.length, 5);
+  for (const type of CREEP_ARCHETYPE_ORDER) {
+    const meta = CREEP_BASE_STATS[type];
+    assert.ok(meta.name.length > 0 && meta.shortName.length > 0, `${type} has names`);
+    assert.ok(meta.role.length > 0 && meta.threatTag.length > 0, `${type} has role & threatTag`);
+    assert.ok(meta.abilityName.length > 0 && meta.abilityDesc.length > 10, `${type} has ability lore`);
+    assert.ok(meta.counterTip.length > 10, `${type} has counter playbook`);
+    assert.ok(meta.portraitSrc.startsWith('/src/assets/images/creep_'), `${type} portrait path matches generated asset`);
+    const diskPath = path.join(process.cwd(), meta.portraitSrc.slice(1));
+    assert.ok(fs.existsSync(diskPath), `${type} portrait exists at ${diskPath}`);
+    const stat = fs.statSync(diskPath);
+    assert.ok(stat.size > 10_000, `${type} portrait has non-trivial image bytes (${stat.size})`);
+  }
+});
+
+test('getNextWavePreview computes difficulty-scaled compositionEntries sorted by threat priority', () => {
+  const normalW5 = getNextWavePreview(4, 10, false, 'standard', 'normal');
+  const hardW5 = getNextWavePreview(4, 10, false, 'standard', 'hard');
+  assert.ok(normalW5 && hardW5);
+  assert.equal(normalW5.featuredType, 'roshan');
+  assert.equal(normalW5.compositionEntries[0].type, 'roshan');
+  const normalBoss = normalW5.compositionEntries[0];
+  const hardBoss = hardW5.compositionEntries[0];
+  assert.ok(hardBoss.scaledHp > normalBoss.scaledHp, 'Hard mode increases preview creep HP');
+  assert.ok(hardBoss.bounty < normalBoss.bounty, 'Hard mode scales preview gold bounty');
+});
+
+test('GameEngine supports clicking Dire creeps to inspect, cycling living creeps, boss slam tracking, and auto-clearing on death', () => {
+  const engine = new GameEngine();
+  engine.resetMatch(true);
+  engine.toggleSandboxMode();
+
+  assert.equal(engine.sandboxSpawnCreep('melee'), true);
+  assert.equal(engine.sandboxSpawnCreep('roshan'), true);
+  const ghoul = engine.creeps.find((c) => c.type === 'melee')!;
+  const roshan = engine.creeps.find((c) => c.type === 'roshan')!;
+  assert.ok(ghoul && roshan);
+
+  roshan.slamTelegraphTimer = 0.7;
+
+  // Clicking on the lane near the ghoul selects it when no hero build is pending
+  engine.handleTileClick(Math.floor(ghoul.x), Math.floor(ghoul.y), ghoul.x, ghoul.y);
+  let snap = engine.getHudSnapshot();
+  assert.equal(snap.selectedCreep?.id, ghoul.id);
+  assert.equal(snap.livingCreepCount, 2);
+  assert.equal(snap.bossCreep?.id, roshan.id);
+  assert.ok((snap.bossCreep?.slamTelegraphTimer ?? 0) > 0);
+
+  // Cycle to next living creep (Roshan)
+  const cycledId = engine.cycleSelectedCreep(1);
+  assert.equal(cycledId, roshan.id);
+  snap = engine.getHudSnapshot();
+  assert.equal(snap.selectedCreep?.type, 'roshan');
+
+  // Selecting a build hero clears inspected creep so build flow stays unambiguous
+  engine.selectHeroToBuild('storm_knight');
+  assert.equal(engine.selectedCreepId, null);
+
+  // Re-select ghoul then kill it -> step() automatically clears selectedCreepId
+  engine.selectHeroToBuild(null);
+  engine.selectCreep(ghoul.id);
+  ghoul.hp = 0;
+  ghoul.dead = true;
+  ghoul.koTimer = 0.01;
+  engine.step(0.05);
+  assert.equal(engine.selectedCreepId, null);
+});
+
+test('all 5 Dire creep archetypes render upright articulated geometry cleanly under fakeCtx', () => {
+  const scaleCalls: Array<[number, number]> = [];
+  let drawOps = 0;
+  const noop = () => {};
+  const fakeCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'round',
+    lineCap: 'round',
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: (sx: number, sy: number) => {
+      scaleCalls.push([sx, sy]);
+    },
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    fillRect: () => {
+      drawOps++;
+    },
+    strokeRect: () => {
+      drawOps++;
+    },
+    fill: () => {
+      drawOps++;
+    },
+    stroke: () => {
+      drawOps++;
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  for (const type of CREEP_ARCHETYPE_ORDER) {
+    for (const aimAngle of [0, Math.PI]) {
+      scaleCalls.length = 0;
+      drawOps = 0;
+      paintDireCreep(fakeCtx, {
+        type,
+        u: 24,
+        aimAngle,
+        walkPhase: 1.4,
+        timeSec: 2.1,
+        hitFlash: false,
+        isEnraged: true,
+        isFrenzy: type === 'melee',
+        isFortified: type === 'siege',
+        isSprint: type === 'wolf',
+        healCasting: type === 'acolyte',
+        slamTelegraph: type === 'roshan',
+        isHexed: false,
+        isDead: false,
+      });
+      assert.ok(drawOps >= 8, `${type} (aim=${aimAngle}) renders articulated isometric geometry`);
+      assert.equal(
+        scaleCalls.some(([, sy]) => sy < 0),
+        false,
+        `${type} keeps positive vertical scale`,
+      );
+      if (aimAngle === Math.PI) {
+        assert.ok(
+          scaleCalls.some(([sx, sy]) => sx === -1 && sy === 1),
+          `${type} mirrors upright when facing left`,
+        );
+      }
+    }
+  }
+});
+
 
 
 

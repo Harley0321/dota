@@ -57,7 +57,9 @@ import {
   checkOutcome,
   computeAttributeResonanceCounts,
   computeEarnedStars,
+  computeHeroForeswingFraction,
   computeHeroSynergies,
+  computeHeroTurnRate,
   computeMasteryBonuses,
   computeMazeLanes,
   computeMutatorShardBonus,
@@ -77,6 +79,8 @@ import {
   recordWaveGold,
   scaleWaveClearBonus,
   selectTowerTarget,
+  stepTowerLocomotion,
+  turnAngleTowards,
   type MasteryBonuses,
   type TowerStatsContext,
 } from './rules';
@@ -100,6 +104,7 @@ import type {
   HeroSynergyDef,
   HudMvpHero,
   HudSnapshot,
+  InspectedCreepSnapshot,
   ItemId,
   MapRune,
   MasteryId,
@@ -287,6 +292,7 @@ export class GameEngine {
 
   public selectedBuildHero: HeroId | null = 'storm_knight';
   public selectedTowerId: number | null = null;
+  public selectedCreepId: number | null = null;
   public targetingSpell: SpellId | null = null;
   public hoveredTile: { col: number; row: number } | null = null;
   public pointerTilePos: { x: number; y: number } | null = null;
@@ -898,6 +904,7 @@ export class GameEngine {
     this.elapsedSeconds = 0;
     this.selectedBuildHero = 'storm_knight';
     this.selectedTowerId = null;
+    this.selectedCreepId = null;
     this.targetingSpell = null;
     this.relocatingTowerId = null;
     this.choppingTreeMode = false;
@@ -1088,6 +1095,7 @@ export class GameEngine {
   public selectHeroToBuild(heroId: HeroId | null) {
     this.targetingSpell = null;
     this.selectedTowerId = null;
+    this.selectedCreepId = null;
     this.selectedBuildHero = heroId;
   }
 
@@ -1095,8 +1103,48 @@ export class GameEngine {
     this.selectedTowerId = towerId;
     if (towerId !== null) {
       this.selectedBuildHero = null;
+      this.selectedCreepId = null;
       this.targetingSpell = null;
     }
+  }
+
+  public selectCreep(creepId: number | null) {
+    this.selectedCreepId = creepId;
+    if (creepId !== null) {
+      this.selectedTowerId = null;
+      this.targetingSpell = null;
+    }
+  }
+
+  public cycleSelectedCreep(direction: 1 | -1): number | null {
+    const living = this.creeps.filter((c) => !c.dead && !c.reachedEnd);
+    if (living.length === 0) {
+      this.selectedCreepId = null;
+      return null;
+    }
+    const idx = living.findIndex((c) => c.id === this.selectedCreepId);
+    const nextIdx = idx < 0 ? 0 : (idx + direction + living.length) % living.length;
+    const next = living[nextIdx];
+    this.selectCreep(next.id);
+    return next.id;
+  }
+
+  public findLivingCreepNear(exactX: number, exactY: number): Creep | null {
+    let best: Creep | null = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < this.creeps.length; i++) {
+      const c = this.creeps[i];
+      if (c.dead || c.reachedEnd) continue;
+      const hitR = Math.max(0.46, c.radius * 1.75);
+      const dx = c.x - exactX;
+      const dy = c.y - exactY;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= hitR * hitR && d2 < bestDistSq) {
+        best = c;
+        bestDistSq = d2;
+      }
+    }
+    return best;
   }
 
   public beginSpellTargeting(spellId: SpellId) {
@@ -1371,10 +1419,20 @@ export class GameEngine {
       return;
     }
 
+    const canBuildHere = isTileBuildable(this.getEffectiveGrid(), col, row, this.towers);
+    if (!this.selectedBuildHero || !canBuildHere) {
+      const clickedCreep = this.findLivingCreepNear(exactX, exactY);
+      if (clickedCreep) {
+        this.selectCreep(clickedCreep.id);
+        return;
+      }
+    }
+
     if (this.selectedBuildHero) {
       this.tryDeployHero(this.selectedBuildHero, col, row);
     } else {
       this.selectedTowerId = null;
+      this.selectedCreepId = null;
     }
   }
 
@@ -1512,7 +1570,15 @@ export class GameEngine {
       ultAutoCast: false,
       disabledTimer: 0,
       angle: 0,
+      targetAngle: 0,
       recoil: 0,
+      windupProgress: 0,
+      walkPhase: (this.nextEntityId * 0.7) % (Math.PI * 2),
+      moveOffsetX: 0,
+      moveOffsetY: 0,
+      idleTimer: 0,
+      rareIdleTimer: 0,
+      rareIdleCooldown: 2.2 + (this.nextEntityId % 4) * 0.55,
       attackSeq: 0,
       ultCastTimer: 0,
       targetPriority: 'first',
@@ -2110,6 +2176,11 @@ export class GameEngine {
     this.gold -= HERO_RELOCATE_COST;
     tower.col = col;
     tower.row = row;
+    tower.moveOffsetX = 0;
+    tower.moveOffsetY = 0;
+    tower.windupProgress = 0;
+    tower.idleTimer = 0;
+    tower.rareIdleTimer = 0;
     this.rebuildTowerSpatialIndex();
     this.refreshSynergies();
     if (this.isOpenMazing()) {
@@ -3090,15 +3161,22 @@ export class GameEngine {
     let livingCreepCount = 0;
     let bossHpDigest = 0;
     let bossArmorShred = 0;
+    let selectedCreepStillAlive = false;
     for (let i = 0; i < this.creeps.length; i++) {
       const c = this.creeps[i];
       if (!c.dead && !c.reachedEnd) {
         livingCreepCount += 1;
+        if (c.id === this.selectedCreepId) {
+          selectedCreepStillAlive = true;
+        }
         if (c.type === 'roshan') {
           bossHpDigest += Math.round(c.hp);
           if (c.armorShred > bossArmorShred) bossArmorShred = c.armorShred;
         }
       }
+    }
+    if (this.selectedCreepId !== null && !selectedCreepStillAlive) {
+      this.selectedCreepId = null;
     }
     this.livingCreepCount = livingCreepCount;
     this.bossHpDigest = bossHpDigest;
@@ -3566,6 +3644,7 @@ export class GameEngine {
     const targets = this.livingCreepsBuffer;
     for (let i = 0; i < this.towers.length; i++) {
       const tower = this.towers[i];
+      const hero = HERO_BY_ID[tower.heroId];
       tower.recoil = Math.max(0, tower.recoil - dt * 6);
       if ((tower.ultCastTimer ?? 0) > 0) {
         tower.ultCastTimer = Math.max(0, (tower.ultCastTimer ?? 0) - dt);
@@ -3580,10 +3659,32 @@ export class GameEngine {
       if (tower.disabledTimer > 0) {
         tower.disabledTimer = Math.max(0, tower.disabledTimer - dt);
         tower.activeTargetId = null;
+        tower.windupProgress = 0;
+        const loco = stepTowerLocomotion({
+          towerId: tower.id,
+          heroId: tower.heroId,
+          attackType: hero.attackType,
+          dt,
+          timeSec: this.elapsedSeconds,
+          angle: tower.angle,
+          hasTarget: false,
+          disabled: true,
+          moveOffsetX: tower.moveOffsetX ?? 0,
+          moveOffsetY: tower.moveOffsetY ?? 0,
+          walkPhase: tower.walkPhase ?? 0,
+          idleTimer: tower.idleTimer ?? 0,
+          rareIdleTimer: tower.rareIdleTimer ?? 0,
+          rareIdleCooldown: tower.rareIdleCooldown ?? 4,
+        });
+        tower.moveOffsetX = loco.moveOffsetX;
+        tower.moveOffsetY = loco.moveOffsetY;
+        tower.walkPhase = loco.walkPhase;
+        tower.idleTimer = loco.idleTimer;
+        tower.rareIdleTimer = loco.rareIdleTimer;
+        tower.rareIdleCooldown = loco.rareIdleCooldown;
         continue;
       }
 
-      const hero = HERO_BY_ID[tower.heroId];
       const stats = calculateTowerStats(
         hero,
         tower.level,
@@ -3608,14 +3709,24 @@ export class GameEngine {
       );
       tower.activeTargetId = bestTarget ? bestTarget.id : null;
 
+      const turnRate = computeHeroTurnRate(tower.heroId, hero.attackType);
+
       if (bestTarget) {
         if (tower.ultAutoCast && tower.ultCooldown <= 0) {
           this.castTowerUltimate(tower.id);
         }
-        tower.angle = Math.atan2(bestTarget.y - ty, bestTarget.x - tx);
+        const desiredAngle = Math.atan2(bestTarget.y - ty, bestTarget.x - tx);
+        tower.targetAngle = desiredAngle;
+        if ((tower.attackSeq ?? 0) === 0 && tower.cooldown <= 0) {
+          tower.angle = desiredAngle;
+        } else {
+          tower.angle = turnAngleTowards(tower.angle, desiredAngle, turnRate * dt);
+        }
+
         if (tower.cooldown <= 0) {
           tower.cooldown = 1 / stats.attackRate;
           tower.recoil = 1;
+          tower.windupProgress = 0;
           tower.attackSeq = (tower.attackSeq ?? 0) + 1;
           const isCrit = Math.random() < stats.critChance;
           const dmg = Math.round(stats.damage * (isCrit ? stats.critMultiplier : 1));
@@ -3632,8 +3743,8 @@ export class GameEngine {
             this.projectiles.push({
               id: this.nextEntityId++,
               heroId: tower.heroId,
-              x: tx + Math.cos(tower.angle) * 0.22,
-              y: ty + Math.sin(tower.angle) * 0.22,
+              x: tx + (tower.moveOffsetX ?? 0) + Math.cos(tower.angle) * 0.22,
+              y: ty + (tower.moveOffsetY ?? 0) + Math.sin(tower.angle) * 0.22,
               targetId: bestTarget.id,
               lastTargetX: bestTarget.x,
               lastTargetY: bestTarget.y,
@@ -3655,7 +3766,43 @@ export class GameEngine {
               sourceTowerId: tower.id,
             });
           }
+        } else {
+          const atkPeriod = 1 / Math.max(0.1, stats.attackRate);
+          const foreswingSec = atkPeriod * computeHeroForeswingFraction(tower.heroId, hero.attackType);
+          tower.windupProgress =
+            tower.cooldown <= foreswingSec
+              ? Math.max(0, Math.min(1, 1 - tower.cooldown / Math.max(0.001, foreswingSec)))
+              : 0;
         }
+      } else {
+        tower.windupProgress = Math.max(0, (tower.windupProgress ?? 0) - dt * 5);
+      }
+
+      const loco = stepTowerLocomotion({
+        towerId: tower.id,
+        heroId: tower.heroId,
+        attackType: hero.attackType,
+        dt,
+        timeSec: this.elapsedSeconds,
+        angle: tower.angle,
+        hasTarget: bestTarget !== null,
+        disabled: false,
+        moveOffsetX: tower.moveOffsetX ?? 0,
+        moveOffsetY: tower.moveOffsetY ?? 0,
+        walkPhase: tower.walkPhase ?? 0,
+        idleTimer: tower.idleTimer ?? 0,
+        rareIdleTimer: tower.rareIdleTimer ?? 0,
+        rareIdleCooldown: tower.rareIdleCooldown ?? 4,
+      });
+      tower.moveOffsetX = loco.moveOffsetX;
+      tower.moveOffsetY = loco.moveOffsetY;
+      tower.walkPhase = loco.walkPhase;
+      tower.idleTimer = loco.idleTimer;
+      tower.rareIdleTimer = loco.rareIdleTimer;
+      tower.rareIdleCooldown = loco.rareIdleCooldown;
+      if (!bestTarget && loco.patrolHeading !== null) {
+        tower.targetAngle = loco.patrolHeading;
+        tower.angle = turnAngleTowards(tower.angle, loco.patrolHeading, turnRate * 0.35 * dt);
       }
     }
   }
@@ -4350,15 +4497,46 @@ export class GameEngine {
     const selectedTower = this.getTowerById(this.selectedTowerId);
     let livingCreeps = 0;
     let bossCreep: HudSnapshot['bossCreep'] = null;
+    let selectedCreep: InspectedCreepSnapshot | null = null;
     let bestBossWaypoint = -1;
 
     for (let i = 0; i < this.creeps.length; i++) {
       const c = this.creeps[i];
       if (c.dead || c.reachedEnd) continue;
       livingCreeps += 1;
+      if (c.id === this.selectedCreepId) {
+        selectedCreep = {
+          id: c.id,
+          type: c.type,
+          name: c.name,
+          hp: Math.max(0, Math.round(c.hp)),
+          maxHp: Math.round(c.maxHp),
+          shieldHp: Math.max(0, Math.round(c.shieldHp)),
+          maxShieldHp: Math.max(0, Math.round(c.maxShieldHp)),
+          armor: c.armor,
+          bonusArmor: c.bonusArmor,
+          armorShred: c.armorShred,
+          speed: Number((c.speed * (c.slowTimer > 0 ? c.slowFactor : 1) * (c.frenzyTimer > 0 ? 1.4 : 1) * (c.type === 'wolf' && c.sprintTimer > 1.9 ? 1.55 : 1)).toFixed(2)),
+          bounty: c.bounty,
+          ancientDamage: c.ancientDamage,
+          slowTimer: Number(c.slowTimer.toFixed(1)),
+          slowFactor: c.slowFactor,
+          stunTimer: Number(c.stunTimer.toFixed(1)),
+          hexTimer: Number(c.hexTimer.toFixed(1)),
+          poisonTimer: Number((c.poisonTimer ?? 0).toFixed(1)),
+          frenzyTimer: Number(c.frenzyTimer.toFixed(1)),
+          fortifyTimer: Number(c.fortifyTimer.toFixed(1)),
+          sprintTimer: Number(c.sprintTimer.toFixed(1)),
+          slamTelegraphTimer: Number(c.slamTelegraphTimer.toFixed(1)),
+          isSummoned: Boolean(c.isSummoned),
+          isNeutral: Boolean(c.isNeutral),
+          isEnraged: Boolean(c.isEnraged),
+        };
+      }
       if (c.type === 'roshan' && c.waypointIdx >= bestBossWaypoint) {
         bestBossWaypoint = c.waypointIdx;
         bossCreep = {
+          id: c.id,
           name: c.name,
           hp: Math.max(0, Math.round(c.hp)),
           maxHp: Math.round(c.maxHp),
@@ -4366,6 +4544,7 @@ export class GameEngine {
           maxShieldHp: Math.max(0, Math.round(c.maxShieldHp)),
           armor: c.armor + c.bonusArmor,
           armorShred: c.armorShred,
+          slamTelegraphTimer: Number(c.slamTelegraphTimer.toFixed(1)),
         };
       }
     }
@@ -4431,7 +4610,9 @@ export class GameEngine {
       nextWaveTimer: Number(this.nextWaveTimer.toFixed(1)),
       nextWaveDuration: this.nextWaveDuration,
       creepsRemaining: livingCreeps + this.getPendingSpawnCount(),
+      livingCreepCount: livingCreeps,
       bossCreep,
+      selectedCreep,
       kills: this.kills,
       score: Math.round(this.score),
       bestScore: Math.round(this.bestScore),

@@ -1,5 +1,5 @@
 import { EXTRA_HERO_VISUALS, type ExtraHeroId } from './allHeroesData';
-import { getCreepSprite } from './creepSprites';
+import { paintDireCreep } from './creepSprites';
 import {
   GRID_COLS,
   GRID_ROWS,
@@ -638,7 +638,8 @@ export function renderBattlefield(
 
   // Draw Creeps
   for (let i = 0; i < engine.creeps.length; i++) {
-    drawCreep(ctx, vp, engine.creeps[i], timeSec, engine.colorblindMode);
+    const creep = engine.creeps[i];
+    drawCreep(ctx, vp, creep, timeSec, engine.colorblindMode, creep.id === engine.selectedCreepId);
   }
 
   // Draw Dota 2 Melee Cleaves, Katana Slashes, Phantom Strikes & Totem Slams
@@ -877,9 +878,11 @@ function drawTower(
   const cx = vp.offsetX + (tower.col + 0.5) * vp.tileSize;
   const cy = vp.offsetY + (tower.row + 0.5) * vp.tileSize;
   const radius = vp.tileSize * 0.47;
-  const lungeOffset = tower.recoil * vp.tileSize * 0.1;
-  const rx = cx + Math.cos(tower.angle) * lungeOffset;
-  const ry = cy + Math.sin(tower.angle) * lungeOffset;
+  const moveX = (tower.moveOffsetX ?? 0) * vp.tileSize;
+  const moveY = (tower.moveOffsetY ?? 0) * vp.tileSize;
+  const lungeOffset = tower.recoil * vp.tileSize * 0.1 - (tower.windupProgress ?? 0) * vp.tileSize * 0.045;
+  const rx = cx + moveX + Math.cos(tower.angle) * lungeOffset;
+  const ry = cy + moveY + Math.sin(tower.angle) * lungeOffset;
 
   ctx.save();
 
@@ -1170,13 +1173,21 @@ function drawTower(
     ctx.restore();
   }
 
-  // Upright animated heroic Dota 2 character (standing tall over Rune pedestal, aiming weapon, lunging on attack)
+  // Upright animated heroic Dota 2 character (standing tall over Rune pedestal, aiming weapon, winding up & lunging on attack)
+  const rareIdleRaw = Math.max(0, Math.min(1, (tower.rareIdleTimer ?? 0) / 2.2));
+  const rareIdle = rareIdleRaw > 0 ? Math.sin(rareIdleRaw * Math.PI) : 0;
+  const isPatrolling = tower.disabledTimer <= 0 && (tower.activeTargetId === null ? rareIdle <= 0.02 : true);
+  const moveSpeed = tower.disabledTimer > 0 ? 0 : tower.activeTargetId !== null ? 0.55 : isPatrolling ? 0.42 : 0;
   ctx.save();
-  ctx.translate(rx, ry - vp.tileSize * 0.11);
+  ctx.translate(rx, ry - vp.tileSize * 0.14);
   paintDotaHero(ctx, {
     heroId: tower.heroId,
-    u: vp.tileSize * 0.56,
+    u: vp.tileSize * 0.47,
     recoil: tower.recoil,
+    windup: tower.windupProgress ?? 0,
+    walkPhase: tower.walkPhase ?? 0,
+    rareIdle,
+    moveSpeed,
     level: tower.level,
     timeSec,
     glyphActive,
@@ -1596,6 +1607,7 @@ function drawCreep(
   creep: Creep,
   timeSec: number,
   colorblindMode = false,
+  isSelected = false,
 ) {
   const cx = vp.offsetX + creep.x * vp.tileSize;
   const bob = creep.dead || creep.stunTimer > 0 ? 0 : Math.sin(creep.walkPhase) * (vp.tileSize * 0.025);
@@ -1718,27 +1730,59 @@ function drawCreep(
     }
   }
 
-  // Directional Dota 2 Dire sprite with gait sway & KO topple
-  const spritePair = getCreepSprite(creep.type, r);
-  if (spritePair) {
-    const drawSize = r * 3.15;
-    const sway =
-      creep.dead
-        ? 0.45 * (1 - Math.max(0, creep.koTimer / 0.3))
-        : creep.stunTimer > 0
-          ? 0
-          : Math.sin(creep.walkPhase * 0.5) * 0.07;
-
+  // Selected Dire creep target reticle ring on ground
+  if (isSelected && !creep.dead) {
+    const reticleR = r * 1.48;
+    const pulse = 0.8 + Math.sin(timeSec * 8) * 0.2;
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(creep.angle + sway);
-    if (creep.dead) {
-      ctx.scale(1.12, 0.72);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.56, reticleR, reticleR * 0.48, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(251, 191, 36, ${0.9 * pulse})`;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Cardinal bracket ticks around target ellipse
+    for (const [dx, dy] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * (reticleR + 1), cy + r * 0.56 + dy * (reticleR * 0.48 + 1));
+      ctx.lineTo(cx + dx * (reticleR + 5), cy + r * 0.56 + dy * (reticleR * 0.48 + 3.5));
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
-    const img = creep.hitFlashTimer > 0 ? spritePair.flash : spritePair.base;
-    ctx.drawImage(img, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
     ctx.restore();
   }
+
+  // Upright 3/4 isometric animated Dota 2 Dire creep sprite with directional facing & KO animation
+  const koRatio = creep.dead ? Math.max(0, creep.koTimer / 0.3) : 0;
+  ctx.save();
+  ctx.translate(cx, cy - r * 0.22);
+  paintDireCreep(ctx, {
+    type: creep.type,
+    u: r * 1.18,
+    aimAngle: creep.angle,
+    walkPhase: creep.walkPhase,
+    timeSec,
+    hitFlash: creep.hitFlashTimer > 0,
+    isEnraged: Boolean(creep.isEnraged),
+    isNeutral: Boolean(creep.isNeutral),
+    isSummoned: Boolean(creep.isSummoned),
+    isFrenzy: creep.frenzyTimer > 0,
+    isFortified: creep.fortifyTimer > 0,
+    isSprint: creep.sprintTimer > 1.9,
+    isPhased: creep.phaseTimer > 0,
+    healCasting: creep.type === 'acolyte' && !creep.dead && creep.hexTimer <= 0 && creep.abilityTimer < 0.75,
+    slamTelegraph: creep.slamTelegraphTimer > 0,
+    isHexed: creep.hexTimer > 0,
+    isDead: creep.dead,
+    koRatio,
+  });
+  ctx.restore();
 
   // Active Protective Shield Dome (Fortified Barrier / Bone Ward / Aegis Shell)
   if (creep.shieldHp > 0 && !creep.dead) {

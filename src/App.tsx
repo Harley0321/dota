@@ -7,6 +7,7 @@ import {
 import { AnalyticsSandboxModal } from './components/AnalyticsSandboxModal';
 import { ArcaneForgeModal } from './components/ArcaneForgeModal';
 import { BattleHud } from './components/BattleHud';
+import { DireBestiaryModal } from './components/DireBestiaryModal';
 import { MapWorkshopModal } from './components/MapWorkshopModal';
 import { MasteryModal } from './components/MasteryModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -17,6 +18,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { ACHIEVEMENT_CATALOG, type AchievementId } from './game/achievements';
 import { gameAudio } from './game/audio';
 import {
+  CREEP_BASE_STATS,
   DEFAULT_STAGE_ID,
   GAME_MODE_BY_ID,
   GRID_COLS,
@@ -79,6 +81,18 @@ function computeHudDigest(engine: GameEngine): string {
   const masteryDigest = `${engine.masteryShards}:${engine.masteryRanks.combat_training},${engine.masteryRanks.eagle_eye},${engine.masteryRanks.treasury_interest},${engine.masteryRanks.war_chest},${engine.masteryRanks.arcane_cdr},${engine.masteryRanks.elemental_combo}`;
   const { musicEnabled, musicVolume, musicTrack, sfxEnabled } = engine.audioSettings;
   const runeDigest = `${Math.ceil(engine.activeRuneBuffs.doubleDamage)},${Math.ceil(engine.activeRuneBuffs.haste)},${Math.ceil(engine.activeRuneBuffs.arcane)}`;
+  const selCreep =
+    engine.selectedCreepId !== null
+      ? engine.creeps.find((c) => c.id === engine.selectedCreepId && !c.dead) ?? null
+      : null;
+  const roshanSlamming = engine.creeps.some(
+    (c) => !c.dead && c.type === 'roshan' && c.slamTelegraphTimer > 0,
+  )
+    ? 1
+    : 0;
+  const selCreepDigest = selCreep
+    ? `${selCreep.id}:${Math.round(selCreep.hp)}:${Math.round(selCreep.shieldHp)}:${Math.round(selCreep.armorShred)}:${selCreep.fortifyTimer > 0 ? 1 : 0}:${selCreep.frenzyTimer > 0 ? 1 : 0}:${selCreep.hexTimer.toFixed(1)}:${selCreep.stunTimer.toFixed(1)}:${selCreep.slowTimer > 0 ? 1 : 0}:${(selCreep.poisonTimer ?? 0).toFixed(1)}:${selCreep.slamTelegraphTimer.toFixed(1)}`
+    : '';
   const extraDigest = [
     engine.choppedTrees.size,
     engine.mazeBarricades.length,
@@ -113,6 +127,8 @@ function computeHudDigest(engine: GameEngine): string {
     engine.vanguardCooldown.toFixed(1),
     CUSTOM_STAGE_LIST.length,
     runeDigest,
+    roshanSlamming,
+    selCreepDigest,
   ].join('|');
   return `${engine.phase}|${engine.stageId}|${engine.gameMode}|${engine.autoWave ? 1 : 0}|${masteryDigest}|${elapsedWhole}|${engine.gold}|${engine.totalEarnedGold}|${engine.ancientHp}|${engine.maxAncientHp}|${engine.earnedStars}|${engine.wave}|${engine.endlessMode ? 1 : 0}|${engine.waveActive}|${nextWaveCd}|${engine.livingCreepCount}|${engine.bossHpDigest}|${engine.bossArmorShred}|${engine.kills}|${engine.careerProgress.lifetimeKills}|${unlockedCount}|${engine.towers.length}|${engine.selectedTowerId}|${sel?.level ?? 0}|${selXp}|${selLvlUp}|${selSilenced}|${recentLvlUp}|${pingDigest}|${sel?.targetPriority ?? ''}|${sel?.items.join(',') ?? ''}|${sel?.kills ?? 0}|${Math.round(sel?.totalDamage ?? 0)}|${engine.selectedBuildHero}|${engine.targetingSpell}|${engine.speedMultiplier}|${engine.difficulty}|${engine.muted}|${engine.showDamageNumbers ? 1 : 0}|${musicEnabled ? 1 : 0}|${musicVolume.toFixed(2)}|${musicTrack}|${sfxEnabled ? 1 : 0}|${cdQ}|${cdW}|${cdE}|${cdF}|${glyphOn}|${engine.statusMessage ?? ''}|${extraDigest}`;
 }
@@ -146,6 +162,7 @@ export default function App() {
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [bestiaryOpen, setBestiaryOpen] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [achievementToasts, setAchievementToasts] = useState<ActiveAchievementToast[]>([]);
   const [hudCollapsed, setHudCollapsed] = useState(false);
@@ -173,6 +190,8 @@ export default function App() {
   settingsOpenRef.current = settingsOpen;
   const analyticsOpenRef = useRef(analyticsOpen);
   analyticsOpenRef.current = analyticsOpen;
+  const bestiaryOpenRef = useRef(bestiaryOpen);
+  bestiaryOpenRef.current = bestiaryOpen;
   const workshopOpenRef = useRef(workshopOpen);
   workshopOpenRef.current = workshopOpen;
   const pausedBySettingsRef = useRef(false);
@@ -241,13 +260,20 @@ export default function App() {
     }
   }, [hud.unlockedAchievements]);
 
-  // Preload default hero portraits into canvas image cache
+  // Preload default hero & Dire creep portraits into canvas/browser image cache
   useEffect(() => {
     for (const hero of HERO_LIST) {
       if (hero.portraitSrc && !portraitCacheRef.current.has(hero.portraitSrc)) {
         const img = new Image();
         img.src = hero.portraitSrc;
         portraitCacheRef.current.set(hero.portraitSrc, img);
+      }
+    }
+    for (const creep of Object.values(CREEP_BASE_STATS)) {
+      if (creep.portraitSrc && !portraitCacheRef.current.has(creep.portraitSrc)) {
+        const img = new Image();
+        img.src = creep.portraitSrc;
+        portraitCacheRef.current.set(creep.portraitSrc, img);
       }
     }
   }, []);
@@ -595,6 +621,13 @@ export default function App() {
         return;
       }
 
+      if (bestiaryOpenRef.current) {
+        if (e.key === 'Escape') {
+          setBestiaryOpen(false);
+        }
+        return;
+      }
+
       if (workshopOpenRef.current) {
         if (e.key === 'Escape') {
           setWorkshopOpen(false);
@@ -636,6 +669,11 @@ export default function App() {
       if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         if (e.key === 'Escape' && engine.hasPendingInteractiveMode()) {
           engine.cancelActiveModes();
+          syncHud();
+          return;
+        }
+        if (e.key === 'Escape' && engine.selectedCreepId !== null) {
+          engine.selectCreep(null);
           syncHud();
           return;
         }
@@ -902,6 +940,26 @@ export default function App() {
   const handleCloseAchievements = useCallback(() => setAchievementsOpen(false), []);
   const handleOpenAnalytics = useCallback(() => setAnalyticsOpen(true), []);
   const handleCloseAnalytics = useCallback(() => setAnalyticsOpen(false), []);
+  const handleOpenBestiary = useCallback(() => setBestiaryOpen(true), []);
+  const handleCloseBestiary = useCallback(() => setBestiaryOpen(false), []);
+  const handleSelectCreep = useCallback(
+    (creepId: number | null) => {
+      engineRef.current!.selectCreep(creepId);
+      syncHud();
+    },
+    [syncHud],
+  );
+  const handleCycleCreep = useCallback(
+    (direction: 1 | -1) => {
+      engineRef.current!.cycleSelectedCreep(direction);
+      syncHud();
+    },
+    [syncHud],
+  );
+  const handleCloseCreepInspector = useCallback(() => {
+    engineRef.current!.selectCreep(null);
+    syncHud();
+  }, [syncHud]);
   const handleOpenWorkshop = useCallback(() => setWorkshopOpen(true), []);
   const handleCloseWorkshop = useCallback(() => setWorkshopOpen(false), []);
   const handleStagesChanged = useCallback(() => {
@@ -1198,6 +1256,10 @@ export default function App() {
           onOpenAchievements={handleOpenAchievements}
           onOpenSettings={handleOpenSettings}
           onOpenAnalytics={handleOpenAnalytics}
+          onOpenBestiary={handleOpenBestiary}
+          onSelectCreep={handleSelectCreep}
+          onCycleCreep={handleCycleCreep}
+          onCloseCreepInspector={handleCloseCreepInspector}
           onUpgradeTower={handleUpgradeTower}
           onUpgradeScepter={handleUpgradeScepter}
           onRespecTalents={handleRespecTalents}
@@ -1247,6 +1309,13 @@ export default function App() {
         onSpawnCreep={handleSandboxSpawnCreep}
         onFocusTower={handleFocusTower}
         onClose={handleCloseAnalytics}
+      />
+
+      <DireBestiaryModal
+        open={bestiaryOpen}
+        sandboxMode={hud.sandboxMode}
+        onSpawnCreep={handleSandboxSpawnCreep}
+        onClose={handleCloseBestiary}
       />
 
       <MapWorkshopModal
